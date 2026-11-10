@@ -20,6 +20,8 @@ const writerBufferSize = 1 << 20
 
 var supportedClassifiers = []string{"blast", "kraken2", "sintax", "rdp", "idtaxa", "protax"}
 
+var outputRanks = boldtaxonomy.DefaultRanks()
+
 func ValidateClassifiers(classifiers []string) error {
 	known := make(map[string]struct{}, len(supportedClassifiers))
 	for _, c := range supportedClassifiers {
@@ -151,7 +153,7 @@ func FormatFasta(cfg FormatConfig) error {
 			return nil
 		}
 
-		names := BuildLineage(lineage, cfg.RequireRanks)
+		names := BuildLineage(lineage, outputRanks)
 		if len(names) == 0 {
 			stats.MissingRanks++
 			updateByteProgress(bar, counter, &lastCount)
@@ -260,7 +262,7 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 
 	tmpWriter := bufio.NewWriterSize(tmpFasta, writerBufferSize)
 
-	builder := boldtaxonomy.NewRDPTaxonomyBuilder(cfg.RequireRanks)
+	builder := boldtaxonomy.NewRDPTaxonomyBuilder(outputRanks)
 	var seqCount int
 
 	in, err := boldio.OpenInput(cfg.Input)
@@ -284,8 +286,8 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 			return nil
 		}
 
-		names := BuildLineage(lineage, cfg.RequireRanks)
-		if len(names) == 0 {
+		names := rdpLineageNames(lineage, outputRanks)
+		if !anyRankName(names) {
 			return nil
 		}
 
@@ -378,7 +380,7 @@ func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxono
 		if !boldtaxonomy.HasAllRanks(lineage, cfg.RequireRanks) {
 			return nil
 		}
-		if len(BuildLineage(lineage, cfg.RequireRanks)) == 0 {
+		if !anyRankName(rdpLineageNames(lineage, outputRanks)) {
 			return nil
 		}
 
@@ -567,18 +569,32 @@ func discardFormatWriters(w *formatWriters) {
 }
 
 func BuildLineage(lineage map[string]string, ranks []string) []string {
-	if len(ranks) == 0 {
-		return nil
-	}
 	out := make([]string, 0, len(ranks))
 	for _, rank := range ranks {
 		name := lineage[rank]
 		if name == "" {
-			return nil
+			continue
 		}
 		out = append(out, SanitizeTaxon(name))
 	}
 	return out
+}
+
+func rdpLineageNames(lineage map[string]string, ranks []string) []string {
+	out := make([]string, len(ranks))
+	for i, rank := range ranks {
+		out[i] = SanitizeTaxon(lineage[rank])
+	}
+	return out
+}
+
+func anyRankName(names []string) bool {
+	for _, name := range names {
+		if name != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func SintaxLineage(names []string) string {

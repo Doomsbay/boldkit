@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.9.0] (unreleased)
+
+### Changed
+- `-require-ranks` now only filters and no longer controls the output rank schema. An empty `-require-ranks` keeps every record instead of silently dropping all of them, and a subset such as `genus,species` no longer shrinks output lineages: classifier outputs always use the standard seven ranks (kingdom→species). Records with missing intermediate ranks are kept — SINTAX/IDTAXA/PROTAX lineages skip the missing ranks, the PROTAX CSV writes empty cells, and RDP synthesizes `<parent>_unclassified_<rank>` placeholder nodes. Records with no name at any standard rank are still dropped and counted as `missing_ranks`. The default `-require-ranks` (all seven ranks) produces byte-identical output to v0.8.1.
+
 ## [v0.8.1]
 
 Verified against v0.8.0 on the 27-Mar-2026 snapshot: `pipeline` and default `split` outputs are byte-identical.

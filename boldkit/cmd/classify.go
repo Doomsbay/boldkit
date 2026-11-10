@@ -10,6 +10,7 @@ import (
 
 	"github.com/Doomsbay/BoldKit/internal/classify"
 	"github.com/Doomsbay/BoldKit/internal/qc"
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
@@ -22,7 +23,7 @@ func runClassify(args []string) {
 	markers := fs.String("markers", "COI-5P", "Comma-separated markers to process (used when -input is empty)")
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Taxdump directory with nodes.dmp/names.dmp/taxid.map")
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
-	requireRanks := fs.String("require-ranks", "kingdom,phylum,class,order,family,genus,species", "Comma-separated ranks required to keep a sequence (empty disables)")
+	requireRanks := fs.String("require-ranks", boldtaxonomy.DefaultRanksCSV(), "Comma-separated ranks required to keep a sequence (empty disables filtering; output lineages always use the standard seven ranks)")
 	qcMin := fs.Int("qc-min-length", 200, "QC minimum cleaned length")
 	qcMax := fs.Int("qc-max-length", 700, "QC maximum cleaned length")
 	qcMaxN := fs.Int("qc-max-n", 0, "QC maximum N count")

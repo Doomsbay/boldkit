@@ -4,6 +4,7 @@ import (
 	"flag"
 
 	"github.com/Doomsbay/BoldKit/internal/qc"
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
@@ -13,7 +14,8 @@ func runQC(args []string) {
 	output := fs.String("output", "", "Output FASTA path")
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Taxdump directory with nodes.dmp/names.dmp/taxid.map")
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
-	requireRanks := fs.String("require-ranks", "kingdom,phylum,class,order,family,genus,species", "Comma-separated ranks required to keep a sequence (empty disables)")
+	requireRanks := fs.String("require-ranks", boldtaxonomy.DefaultRanksCSV(), "Comma-separated ranks required to keep a sequence (empty disables filtering)")
+
 	minLen := fs.Int("min-length", 0, "Minimum cleaned sequence length (0 disables)")
 	maxLen := fs.Int("max-length", 0, "Maximum cleaned sequence length (0 disables)")
 	maxN := fs.Int("max-n", -1, "Maximum N count allowed (-1 disables)")

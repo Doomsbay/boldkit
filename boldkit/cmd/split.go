@@ -9,6 +9,7 @@ import (
 
 	"github.com/Doomsbay/BoldKit/internal/qc"
 	"github.com/Doomsbay/BoldKit/internal/split"
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
@@ -22,7 +23,7 @@ func runSplit(args []string) {
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Taxdump directory with nodes.dmp/names.dmp/taxid.map")
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
 	taxonkitIn := fs.String("taxonkit-input", "taxonkit_input.tsv", "Taxonkit TSV with processid/species labels")
-	requireRanks := fs.String("require-ranks", "kingdom,phylum,class,order,family,genus,species", "Comma-separated ranks required to keep a sequence (empty disables)")
+	requireRanks := fs.String("require-ranks", boldtaxonomy.DefaultRanksCSV(), "Comma-separated ranks required to keep a sequence (empty disables filtering; output lineages always use the standard seven ranks)")
 	strategy := split.DefaultStrategy()
 	fs.IntVar(&strategy.MinSeenRecords, "seen-min-records", strategy.MinSeenRecords, "Min records for a species to qualify as seen")
 	fs.IntVar(&strategy.MinSeenBarcodes, "seen-min-bins", strategy.MinSeenBarcodes, "Min distinct barcode groups for a species to qualify as seen")

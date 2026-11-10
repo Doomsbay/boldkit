@@ -482,3 +482,168 @@ func TestFormatRdpKeepsLineageInHeaders(t *testing.T) {
 		t.Fatalf("unexpected root taxonomy line: %q", taxLines[0])
 	}
 }
+
+var sparseOrderTaxa = []taxonFixture{
+	{1, 1, "kingdom", "Animalia"},
+	{2, 1, "phylum", "Arthropoda"},
+	{3, 2, "class", "Insecta"},
+	{25, 3, "family", "FamilyC"},
+	{26, 25, "genus", "GenusC"},
+	{27, 26, "species", "GenusC gamma"},
+}
+
+func TestFormatEmptyRequireRanksKeepsSparseLineage(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, sparseOrderTaxa, map[string]int{"P3": 27})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P3\nACGTA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers: []string{"blast", "sintax", "idtaxa", "protax"},
+		Input:       input,
+		OutDir:      outDir,
+		TaxdumpDir:  taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	blast, err := os.ReadFile(filepath.Join(outDir, "blast.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(blast), ">P3\n") {
+		t.Fatalf("record with missing order rank dropped under empty require-ranks: %q", blast)
+	}
+
+	idtaxa, err := os.ReadFile(filepath.Join(outDir, "idtaxa_lineage.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIDtaxa := "P3\tRoot;Animalia;Arthropoda;Insecta;FamilyC;GenusC;GenusC_gamma\n"
+	if string(idtaxa) != wantIDtaxa {
+		t.Fatalf("idtaxa lineage:\ngot:  %q\nwant: %q", idtaxa, wantIDtaxa)
+	}
+
+	protaxMap, err := os.ReadFile(filepath.Join(outDir, "protax_seqid2tax.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProtax := "P3\tAnimalia;Arthropoda;Insecta;FamilyC;GenusC;GenusC_gamma\n"
+	if string(protaxMap) != wantProtax {
+		t.Fatalf("protax map:\ngot:  %q\nwant: %q", protaxMap, wantProtax)
+	}
+
+	sintax, err := os.ReadFile(filepath.Join(outDir, "sintax.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sintax), ">P3;tax=") || !strings.Contains(string(sintax), "GenusC_gamma") {
+		t.Fatalf("sintax record missing: %q", sintax)
+	}
+}
+
+func TestFormatDefaultRequireRanksDropsSparseLineage(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, sparseOrderTaxa, map[string]int{"P3": 27})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P3\nACGTA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers:  []string{"blast", "sintax"},
+		RequireRanks: util.SplitList("kingdom,phylum,class,order,family,genus,species"),
+		Input:        input,
+		OutDir:       outDir,
+		TaxdumpDir:   taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	for _, name := range []string{"blast.fasta", "sintax.fasta"} {
+		got, err := os.ReadFile(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 0 {
+			t.Fatalf("%s should be empty when the default rank filter rejects the only record: %q", name, got)
+		}
+	}
+}
+
+func TestFormatRdpUnclassifiedNodesForMissingRanks(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, sparseOrderTaxa, map[string]int{"P3": 27})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P3\nACGTA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers: []string{"rdp"},
+		Input:       input,
+		OutDir:      outDir,
+		TaxdumpDir:  taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	fasta, err := os.ReadFile(filepath.Join(outDir, "rdp_train_seqs.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ">P3\tRoot;Animalia;Arthropoda;Insecta;Insecta_unclassified_order;FamilyC;GenusC;GenusC_gamma\nACGTA\n"
+	if string(fasta) != want {
+		t.Fatalf("rdp train seqs:\ngot:  %q\nwant: %q", fasta, want)
+	}
+
+	taxonomy, err := os.ReadFile(filepath.Join(outDir, "rdp_taxonomy.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(taxonomy), "*Insecta_unclassified_order*") {
+		t.Fatalf("unclassified order node missing from taxonomy: %q", taxonomy)
+	}
+}
+
+func TestFormatSubsetRequireRanksEmitsFullLineage(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, protaxHomonymTaxa, map[string]int{"P1": 7})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nACGT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers:  []string{"sintax"},
+		RequireRanks: util.SplitList("genus,species"),
+		Input:        input,
+		OutDir:       outDir,
+		TaxdumpDir:   taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(outDir, "sintax.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ">P1;tax=d:Animalia,p:Arthropoda,c:Insecta,o:Lepidoptera,f:FamilyA,g:Polyneura,s:Polyneura_alpha\nACGT\n"
+	if string(got) != want {
+		t.Fatalf("sintax fasta:\ngot:  %q\nwant: %q", got, want)
+	}
+}
