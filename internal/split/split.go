@@ -1,9 +1,12 @@
 package split
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Doomsbay/BoldKit/internal/format"
@@ -163,7 +166,7 @@ func SplitOne(cfg Config) error {
 		stats.ConflictRecords = conflicts.records
 	}
 
-	writeStats, seenTrainIDs, err := writeSplitFastas(splitInput, cfg.OutDir, plan, labels.labels)
+	writeStats, seenTrainIDs, speciesBuckets, err := writeSplitFastas(splitInput, cfg.OutDir, plan, labels.labels)
 	if err != nil {
 		return err
 	}
@@ -199,6 +202,11 @@ func SplitOne(cfg Config) error {
 
 	util.Logf("split: records=%d classes=%d seen-classes=%d unseen-classes=%d heldout-classes=%d", stats.TotalRecords, stats.TotalClasses, stats.SeenClasses, stats.UnseenClasses, stats.HeldoutClasses)
 	util.Logf("split: pruned taxdump -> %s (kept_taxids=%d)", prunedDir, keptTaxids)
+	partitionsPath := filepath.Join(cfg.OutDir, "species_partitions.tsv")
+	if err := writeSpeciesPartitions(partitionsPath, speciesBuckets, plan.speciesBarcodes); err != nil {
+		return err
+	}
+	util.Logf("split: species partitions -> %s", partitionsPath)
 	reportPath := filepath.Join(cfg.OutDir, "split_report.json")
 	if err := writeSplitReport(reportPath, splitReport{
 		Input:             splitInput,
@@ -332,6 +340,57 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 		util.Logf("split: %d placeholder-species records moved to %s (policy %s)", placeholder, bucketPretrain, placeholderPolicy)
 	}
 	return &processLabels{labels: labels, invalid: invalid, placeholder: placeholder}, nil
+}
+
+var partitionBuckets = []string{bucketSeenTrain, bucketSeenVal, bucketSeenTest, bucketUnseenTest, bucketUnseenVal, bucketUnseenKeys, bucketHeldout, bucketPretrain}
+
+func writeSpeciesPartitions(path string, speciesBuckets map[string]map[string]int, distinctBarcodes map[string]int) error {
+	species := make([]string, 0, len(speciesBuckets))
+	for name := range speciesBuckets {
+		species = append(species, name)
+	}
+	sort.Strings(species)
+
+	out, err := boldio.CreateAtomic(path)
+	if err != nil {
+		return fmt.Errorf("create species partitions: %w", err)
+	}
+	w := bufio.NewWriterSize(out, 1<<20)
+
+	header := make([]string, 0, len(partitionBuckets)+3)
+	header = append(header, "species")
+	header = append(header, partitionBuckets...)
+	header = append(header, "records", "distinct_barcodes")
+	if _, err := w.WriteString(strings.Join(header, "\t") + "\n"); err != nil {
+		out.Abort()
+		return fmt.Errorf("write species partitions: %w", err)
+	}
+
+	for _, name := range species {
+		label := name
+		if label == "" {
+			label = "(unlabeled)"
+		}
+		records := 0
+		cells := make([]string, len(partitionBuckets))
+		for i, bucket := range partitionBuckets {
+			count := speciesBuckets[name][bucket]
+			records += count
+			cells[i] = strconv.Itoa(count)
+		}
+		row := append([]string{label}, cells...)
+		row = append(row, strconv.Itoa(records), strconv.Itoa(distinctBarcodes[name]))
+		if _, err := w.WriteString(strings.Join(row, "\t") + "\n"); err != nil {
+			out.Abort()
+			return fmt.Errorf("write species partitions: %w", err)
+		}
+	}
+
+	if err := w.Flush(); err != nil {
+		out.Abort()
+		return fmt.Errorf("flush species partitions: %w", err)
+	}
+	return out.Commit()
 }
 
 func writeSplitReport(path string, report splitReport) error {

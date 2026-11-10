@@ -13,9 +13,9 @@ import (
 
 const writeBufferSize = 1 << 20
 
-func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]string) (map[string]int, map[string]struct{}, error) {
+func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]string) (map[string]int, map[string]struct{}, map[string]map[string]int, error) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return nil, nil, fmt.Errorf("create output dir: %w", err)
+		return nil, nil, nil, fmt.Errorf("create output dir: %w", err)
 	}
 
 	paths := map[string]string{
@@ -30,7 +30,7 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 	}
 	for _, path := range paths {
 		if info, err := os.Stat(path); err == nil && info.IsDir() {
-			return nil, nil, fmt.Errorf("output %s is a directory", path)
+			return nil, nil, nil, fmt.Errorf("output %s is a directory", path)
 		}
 	}
 
@@ -61,14 +61,14 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 		tmp := path + ".tmp"
 		f, err := os.Create(tmp)
 		if err != nil {
-			return nil, nil, fmt.Errorf("create %s: %w", tmp, err)
+			return nil, nil, nil, fmt.Errorf("create %s: %w", tmp, err)
 		}
 		writers[key] = &splitWriter{file: f, buf: bufio.NewWriterSize(f, writeBufferSize), tmp: tmp, final: path}
 	}
 
 	in, err := boldio.OpenInput(input)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open input: %w", err)
+		return nil, nil, nil, fmt.Errorf("open input: %w", err)
 	}
 	defer func() {
 		_ = in.Close()
@@ -76,11 +76,14 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 
 	counts := make(map[string]int)
 	seenTrainIDs := make(map[string]struct{})
+	speciesBuckets := make(map[string]map[string]int)
 	var key []byte
 	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
 		bucket := bucketPretrain
+		species := ""
 		if _, bad := plan.invalidIDs[rec.ID]; !bad {
-			if _, ok := labels[rec.ID]; ok {
+			if label, ok := labels[rec.ID]; ok {
+				species = label
 				key = util.CleanForSimilarity(key[:0], rec.Seq)
 				hash := md5.Sum(key)
 				if _, conflict := plan.conflicted[hash]; !conflict {
@@ -99,21 +102,27 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 			return err
 		}
 		counts[bucket]++
+		bucketCounts := speciesBuckets[species]
+		if bucketCounts == nil {
+			bucketCounts = make(map[string]int, 8)
+			speciesBuckets[species] = bucketCounts
+		}
+		bucketCounts[bucket]++
 		if bucket == bucketSeenTrain {
 			seenTrainIDs[rec.ID] = struct{}{}
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	for _, w := range writers {
 		if err := w.buf.Flush(); err != nil {
-			return nil, nil, fmt.Errorf("flush %s: %w", w.final, err)
+			return nil, nil, nil, fmt.Errorf("flush %s: %w", w.final, err)
 		}
 		if err := w.file.Close(); err != nil {
-			return nil, nil, fmt.Errorf("close %s: %w", w.final, err)
+			return nil, nil, nil, fmt.Errorf("close %s: %w", w.final, err)
 		}
 		w.file = nil
 	}
@@ -123,7 +132,7 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 		if _, err := os.Stat(w.final); err == nil {
 			bak := w.final + ".bak"
 			if err := os.Rename(w.final, bak); err != nil {
-				return nil, nil, fmt.Errorf("backup %s: %w", w.final, err)
+				return nil, nil, nil, fmt.Errorf("backup %s: %w", w.final, err)
 			}
 			backups[w.final] = bak
 		}
@@ -137,7 +146,7 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 			for final, bak := range backups {
 				_ = os.Rename(bak, final)
 			}
-			return nil, nil, fmt.Errorf("publish %s: %w", w.final, err)
+			return nil, nil, nil, fmt.Errorf("publish %s: %w", w.final, err)
 		}
 		published = append(published, w.final)
 		w.tmp = ""
@@ -147,5 +156,5 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 	}
 	committed = true
 
-	return counts, seenTrainIDs, nil
+	return counts, seenTrainIDs, speciesBuckets, nil
 }

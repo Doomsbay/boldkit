@@ -73,9 +73,10 @@ type barcodeGroup struct {
 }
 
 type splitPlan struct {
-	seqBucket  map[[16]byte]string
-	conflicted map[[16]byte]struct{}
-	invalidIDs map[string]struct{}
+	seqBucket       map[[16]byte]string
+	conflicted      map[[16]byte]struct{}
+	invalidIDs      map[string]struct{}
+	speciesBarcodes map[string]int
 }
 
 type splitTarget struct {
@@ -305,10 +306,16 @@ func buildSplitPlan(input string, labels map[string]string, invalidIDs map[strin
 	stats.ConflictGroups = len(conflicted)
 	stats.ConflictRecords = conflictRecords
 
+	speciesBarcodes := make(map[string]int, len(speciesUnits))
+	for label, units := range speciesUnits {
+		speciesBarcodes[label] = len(units)
+	}
+
 	return splitPlan{
-		seqBucket:  seqBucket,
-		conflicted: conflicted,
-		invalidIDs: invalidIDs,
+		seqBucket:       seqBucket,
+		conflicted:      conflicted,
+		invalidIDs:      invalidIDs,
+		speciesBarcodes: speciesBarcodes,
 	}, stats, nil
 }
 

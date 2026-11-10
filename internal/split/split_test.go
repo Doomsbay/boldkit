@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -403,7 +404,7 @@ func TestSplitFlushFailurePropagatesAndPreservesOutputs(t *testing.T) {
 
 	hash := md5.Sum([]byte("ACGTACGTAC"))
 	plan := splitPlan{seqBucket: map[[16]byte]string{hash: bucketSeenVal}}
-	_, _, err := writeSplitFastas(input, outDir, plan, map[string]string{"P1": "Alpha"})
+	_, _, _, err := writeSplitFastas(input, outDir, plan, map[string]string{"P1": "Alpha"})
 	if err == nil || !strings.Contains(err.Error(), "seen_val.fasta") {
 		t.Fatalf("expected flush failure for seen_val, got %v", err)
 	}
@@ -445,7 +446,7 @@ func TestSplitSetupFailureClosesHandles(t *testing.T) {
 
 	hash := md5.Sum([]byte("ACGTACGTAC"))
 	plan := splitPlan{seqBucket: map[[16]byte]string{hash: bucketSeenVal}}
-	_, _, err := writeSplitFastas(input, outDir, plan, map[string]string{"P1": "Alpha"})
+	_, _, _, err := writeSplitFastas(input, outDir, plan, map[string]string{"P1": "Alpha"})
 	if err == nil {
 		t.Fatal("expected setup error for directory at tmp path")
 	}
@@ -479,7 +480,7 @@ func TestSplitPublishesAtomicallyWithoutLeftovers(t *testing.T) {
 
 	hash := md5.Sum([]byte("ACGT"))
 	plan := splitPlan{seqBucket: map[[16]byte]string{hash: bucketPretrain}}
-	counts, _, err := writeSplitFastas(input, outDir, plan, map[string]string{"P1": "Alpha", "P2": "Alpha"})
+	counts, _, _, err := writeSplitFastas(input, outDir, plan, map[string]string{"P1": "Alpha", "P2": "Alpha"})
 	if err != nil {
 		t.Fatalf("writeSplitFastas: %v", err)
 	}
@@ -826,6 +827,91 @@ func TestSplitPlaceholderPolicyGenusParksPlaceholders(t *testing.T) {
 	}
 	if strings.Contains(string(pretrain), ">P1") {
 		t.Fatalf("placeholder record parked in pretrain under default keep policy: %q", pretrain)
+	}
+}
+
+func TestSplitSpeciesPartitionsTable(t *testing.T) {
+	report, outDir := runSplitFixture(t, true, true)
+
+	data, err := os.ReadFile(filepath.Join(outDir, "species_partitions.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("species partitions table has no rows: %q", data)
+	}
+
+	header := strings.Split(lines[0], "\t")
+	wantHeader := []string{"species", "seen_train", "seen_val", "seen_test", "test_unseen", "val_unseen", "keys_unseen", "other_heldout", "pretrain", "records", "distinct_barcodes"}
+	if strings.Join(header, "\t") != strings.Join(wantHeader, "\t") {
+		t.Fatalf("unexpected header: %v", header)
+	}
+
+	col := make(map[string]int, len(header))
+	for i, name := range header {
+		col[name] = i
+	}
+	reportField := map[string]int{
+		"seen_train":    report.Stats.SeenTrainRecords,
+		"seen_val":      report.Stats.SeenValRecords,
+		"seen_test":     report.Stats.SeenTestRecords,
+		"test_unseen":   report.Stats.UnseenTest,
+		"val_unseen":    report.Stats.UnseenVal,
+		"keys_unseen":   report.Stats.UnseenKey,
+		"other_heldout": report.Stats.HeldoutRecords,
+		"pretrain":      report.Stats.PretrainRecords,
+	}
+
+	sums := make(map[string]int)
+	previous := ""
+	speciesRows := make(map[string][]string)
+	for _, line := range lines[1:] {
+		fields := strings.Split(line, "\t")
+		if len(fields) != len(header) {
+			t.Fatalf("unexpected row: %q", line)
+		}
+		name := fields[col["species"]]
+		if previous != "" && name <= previous {
+			t.Fatalf("rows not sorted by species: %q after %q", name, previous)
+		}
+		previous = name
+		speciesRows[name] = fields
+		for bucket := range reportField {
+			count, err := strconv.Atoi(fields[col[bucket]])
+			if err != nil {
+				t.Fatalf("row %q: %v", line, err)
+			}
+			sums[bucket] += count
+		}
+		records, err := strconv.Atoi(fields[col["records"]])
+		if err != nil {
+			t.Fatalf("row %q: %v", line, err)
+		}
+		rowTotal := 0
+		for bucket := range reportField {
+			count, _ := strconv.Atoi(fields[col[bucket]])
+			rowTotal += count
+		}
+		if records != rowTotal {
+			t.Fatalf("row %q: records %d does not match bucket sum %d", line, records, rowTotal)
+		}
+	}
+	for bucket, want := range reportField {
+		if sums[bucket] != want {
+			t.Errorf("column %s sums to %d, split report says %d", bucket, sums[bucket], want)
+		}
+	}
+
+	gamma, ok := speciesRows["Gamma"]
+	if !ok {
+		t.Fatalf("Gamma row missing: %v", speciesRows)
+	}
+	if gamma[col["distinct_barcodes"]] != "8" || gamma[col["records"]] != "8" {
+		t.Fatalf("unexpected Gamma row: %v", gamma)
+	}
+	if _, ok := speciesRows["Beta"]; ok {
+		t.Fatalf("species without surviving records should have no row: %v", speciesRows)
 	}
 }
 
