@@ -662,6 +662,67 @@ func TestFormatRendersPerClassifierSequences(t *testing.T) {
 	}
 }
 
+func TestFormatSintaxDisambiguatesHomonyms(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, protaxHomonymTaxa, map[string]int{"P1": 7, "P2": 17})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nACGT\n>P2\nACGTAA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers: []string{"sintax"},
+		Input:       input,
+		OutDir:      outDir,
+		TaxdumpDir:  taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(outDir, "sintax.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ">P1;tax=d:Animalia,p:Arthropoda,c:Insecta,o:Lepidoptera,f:FamilyA,g:Polyneura,s:Polyneura_alpha\nACGT\n" +
+		">P2;tax=d:Plantae,p:AlgaePhylum,c:AlgaeClass,o:AlgaeOrder,f:FamilyB,g:FamilyB_Polyneura,s:Polyneura_beta\nACGTAA\n"
+	if string(got) != want {
+		t.Fatalf("sintax fasta:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestFormatSintaxPrefixesFollowRankNames(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, sparseOrderTaxa, map[string]int{"P3": 27})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P3\nACGTA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers: []string{"sintax"},
+		Input:       input,
+		OutDir:      outDir,
+		TaxdumpDir:  taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(outDir, "sintax.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ">P3;tax=d:Animalia,p:Arthropoda,c:Insecta,f:FamilyC,g:GenusC,s:GenusC_gamma\nACGTA\n"
+	if string(got) != want {
+		t.Fatalf("sintax fasta:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
 func TestFormatReportCountsIdenticalAfterCleaning(t *testing.T) {
 	dir := t.TempDir()
 	taxdumpDir := filepath.Join(dir, "taxdump")

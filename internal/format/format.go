@@ -5,7 +5,6 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -190,12 +189,6 @@ func FormatFasta(cfg FormatConfig) error {
 				return err
 			}
 		}
-		if writers.sintaxFasta.w != nil {
-			header := rec.ID + ";tax=" + SintaxLineage(names)
-			if err := boldio.WriteFasta(writers.sintaxFasta.w, header, cleanedKey); err != nil {
-				return err
-			}
-		}
 		if writers.idtaxaFasta.w != nil {
 			if err := boldio.WriteFasta(writers.idtaxaFasta.w, rec.ID, cleanedKey); err != nil {
 				return err
@@ -235,6 +228,12 @@ func FormatFasta(cfg FormatConfig) error {
 	if writers.rdpTrainFasta.w != nil {
 		if err := formatFastaRdp(cfg, taxidMap, dump, writers, stats.Written); err != nil {
 			return fmt.Errorf("rdp format: %w", err)
+		}
+	}
+
+	if writers.sintaxFasta.w != nil {
+		if err := formatSintaxFasta(cfg, taxidMap, dump, writers, stats.Written); err != nil {
+			return fmt.Errorf("sintax format: %w", err)
 		}
 	}
 
@@ -292,32 +291,8 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 	var seqCount int
 	var cleaned []byte
 
-	in, err := boldio.OpenInput(cfg.Input)
-	if err != nil {
-		return fmt.Errorf("open input for rdp: %w", err)
-	}
-	defer func() {
-		_ = in.Close()
-	}()
-
-	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
-		if rec.ID == "" {
-			return nil
-		}
-		taxid, ok := taxidMap[rec.ID]
-		if !ok {
-			return nil
-		}
-		lineage := dump.Lineage(taxid)
-		if !boldtaxonomy.HasAllRanks(lineage, cfg.RequireRanks) {
-			return nil
-		}
-
+	err = forEachAcceptedRecord(cfg, taxidMap, dump, func(rec boldio.FASTARecord, lineage map[string]string) error {
 		names := rdpLineageNames(lineage, outputRanks)
-		if !anyRankName(names) {
-			return nil
-		}
-
 		resolved := builder.AddLineage(names)
 		if len(resolved) == 0 {
 			return nil
@@ -384,23 +359,16 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 
 var protaxCSVRanks = []string{"phylum", "class", "order", "family", "genus", "species"}
 
-func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters, want int) error {
-	if _, err := writers.protaxCSV.w.WriteString(strings.Join(protaxCSVRanks, ",") + ",dna_barcode\n"); err != nil {
-		return fmt.Errorf("write header: %w", err)
-	}
-	dis := boldtaxonomy.NewNameDisambiguator()
-	global := make(map[string]string)
-	rows := 0
-
+func forEachAcceptedRecord(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, fn func(rec boldio.FASTARecord, lineage map[string]string) error) error {
 	in, err := boldio.OpenInput(cfg.Input)
 	if err != nil {
-		return fmt.Errorf("open input for protax csv: %w", err)
+		return fmt.Errorf("open input: %w", err)
 	}
 	defer func() {
 		_ = in.Close()
 	}()
 
-	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
+	return boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
 		if rec.ID == "" {
 			return nil
 		}
@@ -415,7 +383,90 @@ func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxono
 		if !anyRankName(rdpLineageNames(lineage, outputRanks)) {
 			return nil
 		}
+		return fn(rec, lineage)
+	})
+}
 
+var sintaxRankPrefixes = map[string]string{
+	"kingdom":      "d",
+	"domain":       "d",
+	"superkingdom": "d",
+	"phylum":       "p",
+	"class":        "c",
+	"order":        "o",
+	"family":       "f",
+	"genus":        "g",
+	"species":      "s",
+}
+
+type rankName struct {
+	rank string
+	name string
+}
+
+func formatSintaxFasta(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters, want int) error {
+	dis := boldtaxonomy.NewNameDisambiguator()
+	written := 0
+	var cleaned []byte
+
+	err := forEachAcceptedRecord(cfg, taxidMap, dump, func(rec boldio.FASTARecord, lineage map[string]string) error {
+		items := resolveSintaxLineage(dis, lineage)
+		cleaned = util.CleanForSimilarity(cleaned[:0], rec.Seq)
+		header := rec.ID + ";tax=" + sintaxTaxonLineage(items)
+		if err := boldio.WriteFasta(writers.sintaxFasta.w, header, cleaned); err != nil {
+			return err
+		}
+		written++
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if written != want {
+		return fmt.Errorf("sintax formatted %d records but %d passed the shared filters (record-ID parity)", written, want)
+	}
+	if cnt := dis.DisambiguatedCount(); cnt > 0 {
+		util.Logf("sintax: disambiguated %d taxonomy names due to parent conflicts", cnt)
+	}
+	return nil
+}
+
+func resolveSintaxLineage(dis *boldtaxonomy.NameDisambiguator, lineage map[string]string) []rankName {
+	parentKey, parentName := "root", "Root"
+	items := make([]rankName, 0, len(outputRanks))
+	for _, rank := range outputRanks {
+		raw := SanitizeTaxon(lineage[rank])
+		if raw == "" {
+			continue
+		}
+		node := dis.Resolve(raw, rank, parentKey, parentName)
+		items = append(items, rankName{rank: rank, name: node.Name})
+		parentKey, parentName = node.Key, node.Name
+	}
+	return items
+}
+
+func sintaxTaxonLineage(items []rankName) string {
+	parts := make([]string, 0, len(items))
+	for _, item := range items {
+		prefix, ok := sintaxRankPrefixes[item.rank]
+		if !ok {
+			continue
+		}
+		parts = append(parts, prefix+":"+item.name)
+	}
+	return strings.Join(parts, ",")
+}
+
+func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters, want int) error {
+	if _, err := writers.protaxCSV.w.WriteString(strings.Join(protaxCSVRanks, ",") + ",dna_barcode\n"); err != nil {
+		return fmt.Errorf("write header: %w", err)
+	}
+	dis := boldtaxonomy.NewNameDisambiguator()
+	global := make(map[string]string)
+	rows := 0
+
+	err := forEachAcceptedRecord(cfg, taxidMap, dump, func(rec boldio.FASTARecord, lineage map[string]string) error {
 		row := make([]string, len(protaxCSVRanks)+1)
 		parent := "Root"
 		for i, rank := range protaxCSVRanks {
@@ -632,21 +683,6 @@ func anyRankName(names []string) bool {
 		}
 	}
 	return false
-}
-
-func SintaxLineage(names []string) string {
-	prefixes := []string{"d", "p", "c", "o", "f", "g", "s"}
-	parts := make([]string, 0, len(names))
-	for i, name := range names {
-		if i >= len(prefixes) {
-			break
-		}
-		parts = append(parts, prefixes[i]+":"+name)
-	}
-	if len(names) > len(prefixes) {
-		log.Printf("sintax: dropping %d ranks beyond species for %v", len(names)-len(prefixes), names)
-	}
-	return strings.Join(parts, ",")
 }
 
 func SanitizeTaxon(name string) string {
