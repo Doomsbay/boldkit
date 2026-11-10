@@ -2,6 +2,8 @@ package format
 
 import (
 	"bufio"
+	"crypto/md5"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -56,10 +58,16 @@ type FormatConfig struct {
 }
 
 type formatStats struct {
-	Total        int
-	Written      int
-	MissingTaxID int
-	MissingRanks int
+	Total                  int
+	Written                int
+	MissingTaxID           int
+	MissingRanks           int
+	IdenticalAfterCleaning int
+}
+
+type formatReport struct {
+	qc.Stats
+	IdenticalAfterCleaning int `json:"identical_after_cleaning"`
 }
 
 type writerHandle struct {
@@ -133,6 +141,8 @@ func FormatFasta(cfg FormatConfig) error {
 	}()
 
 	stats := formatStats{}
+	cleanedSeen := make(map[[16]byte]struct{})
+	var cleanedKey []byte
 	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
 		stats.Total++
 		if rec.ID == "" {
@@ -159,10 +169,13 @@ func FormatFasta(cfg FormatConfig) error {
 			updateByteProgress(bar, counter, &lastCount)
 			return nil
 		}
-		seq := rec.Seq
+
+		cleanedKey = util.CleanForSimilarity(cleanedKey[:0], rec.Seq)
+		cleanedSeen[md5.Sum(cleanedKey)] = struct{}{}
+		framed, _ := qc.CleanSequenceKeep(rec.Seq)
 
 		if writers.blastFasta.w != nil {
-			if err := boldio.WriteFasta(writers.blastFasta.w, rec.ID, seq); err != nil {
+			if err := boldio.WriteFasta(writers.blastFasta.w, rec.ID, cleanedKey); err != nil {
 				return err
 			}
 		}
@@ -173,18 +186,18 @@ func FormatFasta(cfg FormatConfig) error {
 		}
 		if writers.krakenFasta.w != nil {
 			header := rec.ID + "|kraken:taxid|" + strconv.Itoa(taxid)
-			if err := boldio.WriteFasta(writers.krakenFasta.w, header, seq); err != nil {
+			if err := boldio.WriteFasta(writers.krakenFasta.w, header, cleanedKey); err != nil {
 				return err
 			}
 		}
 		if writers.sintaxFasta.w != nil {
 			header := rec.ID + ";tax=" + SintaxLineage(names)
-			if err := boldio.WriteFasta(writers.sintaxFasta.w, header, seq); err != nil {
+			if err := boldio.WriteFasta(writers.sintaxFasta.w, header, cleanedKey); err != nil {
 				return err
 			}
 		}
 		if writers.idtaxaFasta.w != nil {
-			if err := boldio.WriteFasta(writers.idtaxaFasta.w, rec.ID, seq); err != nil {
+			if err := boldio.WriteFasta(writers.idtaxaFasta.w, rec.ID, cleanedKey); err != nil {
 				return err
 			}
 		}
@@ -195,7 +208,7 @@ func FormatFasta(cfg FormatConfig) error {
 			}
 		}
 		if writers.protaxFasta.w != nil {
-			if err := boldio.WriteFasta(writers.protaxFasta.w, rec.ID, seq); err != nil {
+			if err := boldio.WriteFasta(writers.protaxFasta.w, rec.ID, framed); err != nil {
 				return err
 			}
 		}
@@ -213,19 +226,20 @@ func FormatFasta(cfg FormatConfig) error {
 	if err != nil {
 		return err
 	}
+	stats.IdenticalAfterCleaning = stats.Written - len(cleanedSeen)
 	updateByteProgress(bar, counter, &lastCount)
 	if bar != nil {
 		bar.Finish()
 	}
 
 	if writers.rdpTrainFasta.w != nil {
-		if err := formatFastaRdp(cfg, taxidMap, dump, writers); err != nil {
+		if err := formatFastaRdp(cfg, taxidMap, dump, writers, stats.Written); err != nil {
 			return fmt.Errorf("rdp format: %w", err)
 		}
 	}
 
 	if writers.protaxCSV.w != nil {
-		if err := formatProtaxCSV(cfg, taxidMap, dump, writers); err != nil {
+		if err := formatProtaxCSV(cfg, taxidMap, dump, writers, stats.Written); err != nil {
 			return fmt.Errorf("protax csv: %w", err)
 		}
 	}
@@ -236,20 +250,32 @@ func FormatFasta(cfg FormatConfig) error {
 	committed = true
 
 	if cfg.ReportPath != "" {
-		if err := qc.WriteReport(cfg.ReportPath, qc.Stats{
-			Total:        stats.Total,
-			Written:      stats.Written,
-			MissingTaxID: stats.MissingTaxID,
-			MissingRanks: stats.MissingRanks,
+		out, err := boldio.CreateAtomic(cfg.ReportPath)
+		if err != nil {
+			return fmt.Errorf("create format report: %w", err)
+		}
+		enc := json.NewEncoder(out)
+		if err := enc.Encode(formatReport{
+			Stats: qc.Stats{
+				Total:        stats.Total,
+				Written:      stats.Written,
+				MissingTaxID: stats.MissingTaxID,
+				MissingRanks: stats.MissingRanks,
+			},
+			IdenticalAfterCleaning: stats.IdenticalAfterCleaning,
 		}); err != nil {
-			return err
+			out.Abort()
+			return fmt.Errorf("write format report: %w", err)
+		}
+		if err := out.Commit(); err != nil {
+			return fmt.Errorf("publish format report: %w", err)
 		}
 	}
-	util.Logf("format: total=%d kept=%d missing-taxid=%d missing-ranks=%d", stats.Total, stats.Written, stats.MissingTaxID, stats.MissingRanks)
+	util.Logf("format: total=%d kept=%d missing-taxid=%d missing-ranks=%d identical-after-clean=%d", stats.Total, stats.Written, stats.MissingTaxID, stats.MissingRanks, stats.IdenticalAfterCleaning)
 	return nil
 }
 
-func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters) error {
+func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters, want int) error {
 	tmpFasta, err := os.CreateTemp("", "rdp_seqs_*.fasta")
 	if err != nil {
 		return fmt.Errorf("create temp file: %w", err)
@@ -264,6 +290,7 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 
 	builder := boldtaxonomy.NewRDPTaxonomyBuilder(outputRanks)
 	var seqCount int
+	var cleaned []byte
 
 	in, err := boldio.OpenInput(cfg.Input)
 	if err != nil {
@@ -297,7 +324,8 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 		}
 
 		lineageStr := builder.GetLineageString(resolved)
-		if _, err := tmpWriter.WriteString(rec.ID + "\t" + lineageStr + "\t" + string(rec.Seq) + "\n"); err != nil {
+		cleaned = util.CleanForSimilarity(cleaned[:0], rec.Seq)
+		if _, err := tmpWriter.WriteString(rec.ID + "\t" + lineageStr + "\t" + string(cleaned) + "\n"); err != nil {
 			return fmt.Errorf("write temp: %w", err)
 		}
 		seqCount++
@@ -305,6 +333,9 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 	})
 	if err != nil {
 		return err
+	}
+	if seqCount != want {
+		return fmt.Errorf("rdp formatted %d records but %d passed the shared filters (record-ID parity)", seqCount, want)
 	}
 	if err := tmpWriter.Flush(); err != nil {
 		return fmt.Errorf("flush temp: %w", err)
@@ -353,12 +384,13 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 
 var protaxCSVRanks = []string{"phylum", "class", "order", "family", "genus", "species"}
 
-func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters) error {
+func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, writers *formatWriters, want int) error {
 	if _, err := writers.protaxCSV.w.WriteString(strings.Join(protaxCSVRanks, ",") + ",dna_barcode\n"); err != nil {
 		return fmt.Errorf("write header: %w", err)
 	}
 	dis := boldtaxonomy.NewNameDisambiguator()
 	global := make(map[string]string)
+	rows := 0
 
 	in, err := boldio.OpenInput(cfg.Input)
 	if err != nil {
@@ -397,14 +429,19 @@ func formatProtaxCSV(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxono
 			row[i] = name
 			parent = name
 		}
-		row[len(row)-1] = string(rec.Seq)
+		framed, _ := qc.CleanSequenceKeep(rec.Seq)
+		row[len(row)-1] = string(framed)
 		if _, err := writers.protaxCSV.w.WriteString(strings.Join(row, ",") + "\n"); err != nil {
 			return fmt.Errorf("write row: %w", err)
 		}
+		rows++
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if rows != want {
+		return fmt.Errorf("protax csv formatted %d records but %d passed the shared filters (record-ID parity)", rows, want)
 	}
 	if cnt := dis.DisambiguatedCount(); cnt > 0 {
 		util.Logf("protax: disambiguated %d taxonomy names due to parent conflicts", cnt)

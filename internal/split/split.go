@@ -141,7 +141,7 @@ func SplitOne(cfg Config) error {
 	if strategy.isZero() {
 		strategy = DefaultStrategy()
 	}
-	plan, stats, err := buildSplitPlan(splitInput, labels, invalidIDs, conflicts.hashes, strategy, !cfg.RunQC)
+	plan, stats, err := buildSplitPlan(splitInput, labels, invalidIDs, conflicts.hashes, strategy)
 	if err != nil {
 		return err
 	}

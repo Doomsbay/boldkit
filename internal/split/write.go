@@ -2,11 +2,13 @@ package split
 
 import (
 	"bufio"
+	"crypto/md5"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	boldio "github.com/Doomsbay/BoldKit/internal/io"
+	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
 const writeBufferSize = 1 << 20
@@ -74,12 +76,13 @@ func writeSplitFastas(input, outDir string, plan splitPlan, labels map[string]st
 
 	counts := make(map[string]int)
 	seenTrainIDs := make(map[string]struct{})
-	hasher := barcodeHasher{canonical: plan.canonical}
+	var key []byte
 	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
 		bucket := bucketPretrain
 		if _, bad := plan.invalidIDs[rec.ID]; !bad {
 			if _, ok := labels[rec.ID]; ok {
-				hash := hasher.hash(rec.Seq)
+				key = util.CleanForSimilarity(key[:0], rec.Seq)
+				hash := md5.Sum(key)
 				if _, conflict := plan.conflicted[hash]; !conflict {
 					if mapped, ok := plan.seqBucket[hash]; ok {
 						bucket = mapped

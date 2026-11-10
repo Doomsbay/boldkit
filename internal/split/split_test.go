@@ -555,7 +555,7 @@ func TestBuildSplitPlanDetectsConflictsWithoutQC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy(), false)
+	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy())
 	if err != nil {
 		t.Fatalf("buildSplitPlan: %v", err)
 	}
@@ -591,7 +591,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	raiseSeenBar := DefaultStrategy()
 	raiseSeenBar.MinSeenRecords = 20
-	_, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, raiseSeenBar, false)
+	_, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, raiseSeenBar)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +601,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	noHeldout := DefaultStrategy()
 	noHeldout.HeldoutFrac = 0
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, noHeldout, false)
+	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, noHeldout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	allHeldout := DefaultStrategy()
 	allHeldout.HeldoutFrac = 1
-	plan, stats, err = buildSplitPlan(input, labels, invalidIDs, nil, allHeldout, false)
+	plan, stats, err = buildSplitPlan(input, labels, invalidIDs, nil, allHeldout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +634,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	tightTest := DefaultStrategy()
 	tightTest.MaxTestTargetPerClass = 1
-	plan, stats, err = buildSplitPlan(input, labels, invalidIDs, nil, tightTest, false)
+	plan, stats, err = buildSplitPlan(input, labels, invalidIDs, nil, tightTest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -652,7 +652,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	outOfRange := DefaultStrategy()
 	outOfRange.SeenValTarget = 1.5
-	if _, _, err := buildSplitPlan(input, labels, invalidIDs, nil, outOfRange, false); err == nil {
+	if _, _, err := buildSplitPlan(input, labels, invalidIDs, nil, outOfRange); err == nil {
 		t.Fatal("expected out-of-range fraction to fail")
 	}
 }
@@ -715,6 +715,41 @@ func TestSplitNoQCGroupsCaseAndGapVariants(t *testing.T) {
 		if a != b {
 			t.Errorf("barcode variants %v split across %s and %s", pair, a, b)
 		}
+	}
+}
+
+func TestSplitGroupsFramedVariantsByCleanedBarcode(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.fasta")
+	fasta := ">P1\nNN-ACGT\n>P2\nNNA-CGT-\n" +
+		">P3\nNN-ACGA\n>P4\nNNA-CGA-\n"
+	if err := os.WriteFile(input, []byte(fasta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	labels := map[string]string{"P1": "Alpha", "P2": "Alpha", "P3": "Beta", "P4": "Gamma"}
+	strategy := DefaultStrategy()
+	strategy.MinSeenRecords = 1
+	strategy.MinSeenBarcodes = 1
+	plan, stats, err := buildSplitPlan(input, labels, nil, nil, strategy)
+	if err != nil {
+		t.Fatalf("buildSplitPlan: %v", err)
+	}
+
+	same := md5.Sum([]byte("ACGT"))
+	if _, conflict := plan.conflicted[same]; conflict {
+		t.Fatal("gap-placement variants of one barcode under the same label must not conflict")
+	}
+	if plan.seqBucket[same] != bucketSeenTrain && plan.seqBucket[same] != bucketSeenVal && plan.seqBucket[same] != bucketSeenTest {
+		t.Fatalf("variants of one barcode must share a seen bucket, got %s", plan.seqBucket[same])
+	}
+
+	conflictHash := md5.Sum([]byte("ACGA"))
+	if _, conflict := plan.conflicted[conflictHash]; !conflict {
+		t.Fatal("gap-placement variants shared across species must be detected as one conflicting barcode")
+	}
+	if stats.ConflictGroups != 1 || stats.ConflictRecords != 2 {
+		t.Fatalf("unexpected conflict stats: %+v", stats)
 	}
 }
 
@@ -789,7 +824,7 @@ func TestSplitIncludeSpeciesForcesSeenWithTrainingRecord(t *testing.T) {
 	strategy := DefaultStrategy()
 	strategy.IncludeSpecies = []string{"Alpha"}
 	strategy.HoldoutSpecies = []string{"Alpha"}
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy, false)
+	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -818,7 +853,7 @@ func TestSplitIncludeSpeciesGuaranteesTrainingWithTwoGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy(), false)
+	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,7 +868,7 @@ func TestSplitIncludeSpeciesGuaranteesTrainingWithTwoGroups(t *testing.T) {
 
 	strategy := DefaultStrategy()
 	strategy.IncludeSpecies = []string{"Delta"}
-	forcedPlan, forcedStats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy, false)
+	forcedPlan, forcedStats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -866,7 +901,7 @@ func TestSplitHoldoutSpeciesForcedToHeldout(t *testing.T) {
 
 	strategy := DefaultStrategy()
 	strategy.HoldoutSpecies = []string{"Gamma", "NoSuchSpecies"}
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy, false)
+	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -899,7 +934,7 @@ func TestBuildSplitPlanDefaultStrategyGoldenBuckets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy(), false)
+	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy())
 	if err != nil {
 		t.Fatalf("buildSplitPlan: %v", err)
 	}

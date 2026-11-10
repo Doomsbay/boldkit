@@ -76,7 +76,6 @@ type splitPlan struct {
 	seqBucket  map[[16]byte]string
 	conflicted map[[16]byte]struct{}
 	invalidIDs map[string]struct{}
-	canonical  bool
 }
 
 type splitTarget struct {
@@ -109,6 +108,7 @@ func detectSequenceLabelConflicts(input string, labels map[string]string, invali
 
 	groups := make(map[[16]byte]barcodeGroup)
 	seenAccepted := make(map[string]struct{})
+	var key []byte
 	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
 		if _, bad := invalidIDs[rec.ID]; bad {
 			return nil
@@ -117,7 +117,7 @@ func detectSequenceLabelConflicts(input string, labels map[string]string, invali
 		if !ok {
 			return nil
 		}
-		clean, _, reason := filter.Accept(rec.ID, rec.Seq)
+		_, _, reason := filter.Accept(rec.ID, rec.Seq)
 		if skipDuplicateIDs {
 			if _, seen := seenAccepted[rec.ID]; seen {
 				return nil
@@ -126,10 +126,11 @@ func detectSequenceLabelConflicts(input string, labels map[string]string, invali
 				seenAccepted[rec.ID] = struct{}{}
 			}
 		}
-		if len(clean) == 0 {
+		key = util.CleanForSimilarity(key[:0], rec.Seq)
+		if len(key) == 0 {
 			return nil
 		}
-		hash := md5.Sum(clean)
+		hash := md5.Sum(key)
 		group := groups[hash]
 		if group.count == 0 {
 			group.label = label
@@ -156,7 +157,7 @@ func detectSequenceLabelConflicts(input string, labels map[string]string, invali
 	return report, nil
 }
 
-func buildSplitPlan(input string, labels map[string]string, invalidIDs map[string]struct{}, preConflicted map[[16]byte]struct{}, strategy SplitStrategy, canonical bool) (splitPlan, splitStats, error) {
+func buildSplitPlan(input string, labels map[string]string, invalidIDs map[string]struct{}, preConflicted map[[16]byte]struct{}, strategy SplitStrategy) (splitPlan, splitStats, error) {
 	if err := strategy.validate(); err != nil {
 		return splitPlan{}, splitStats{}, err
 	}
@@ -170,7 +171,7 @@ func buildSplitPlan(input string, labels map[string]string, invalidIDs map[strin
 
 	barcodeGroups := make(map[[16]byte]barcodeGroup, 1<<20)
 	stats := splitStats{}
-	hasher := barcodeHasher{canonical: canonical}
+	var key []byte
 
 	err = boldio.ParseFasta(in, func(rec boldio.FASTARecord) error {
 		stats.TotalRecords++
@@ -183,7 +184,8 @@ func buildSplitPlan(input string, labels map[string]string, invalidIDs map[strin
 			return nil
 		}
 
-		hash := hasher.hash(rec.Seq)
+		key = util.CleanForSimilarity(key[:0], rec.Seq)
+		hash := md5.Sum(key)
 		group := barcodeGroups[hash]
 		if group.count == 0 {
 			group.label = label
@@ -307,31 +309,7 @@ func buildSplitPlan(input string, labels map[string]string, invalidIDs map[strin
 		seqBucket:  seqBucket,
 		conflicted: conflicted,
 		invalidIDs: invalidIDs,
-		canonical:  canonical,
 	}, stats, nil
-}
-
-type barcodeHasher struct {
-	canonical bool
-	scratch   []byte
-}
-
-func (h *barcodeHasher) hash(seq []byte) [16]byte {
-	if !h.canonical {
-		return md5.Sum(seq)
-	}
-	h.scratch = h.scratch[:0]
-	for _, c := range seq {
-		switch {
-		case c == '-' || c == ' ' || c == '\t' || c == '\r' || c == '\n':
-			continue
-		case c >= 'a' && c <= 'z':
-			h.scratch = append(h.scratch, c-32)
-		default:
-			h.scratch = append(h.scratch, c)
-		}
-	}
-	return md5.Sum(h.scratch)
 }
 
 func assignUnits(seqBucket map[[16]byte]string, units []barcodeUnit, targets []splitTarget) {

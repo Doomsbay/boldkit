@@ -3,6 +3,7 @@ package format
 import (
 	"bufio"
 	"encoding/csv"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -614,6 +615,96 @@ func TestFormatRdpUnclassifiedNodesForMissingRanks(t *testing.T) {
 	}
 	if !strings.Contains(string(taxonomy), "*Insecta_unclassified_order*") {
 		t.Fatalf("unclassified order node missing from taxonomy: %q", taxonomy)
+	}
+}
+
+func TestFormatRendersPerClassifierSequences(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, protaxHomonymTaxa, map[string]int{"P1": 7})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nNN-ACGTR-AANN\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers: []string{"blast", "kraken2", "sintax", "rdp", "idtaxa", "protax"},
+		Input:       input,
+		OutDir:      outDir,
+		TaxdumpDir:  taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	for _, tc := range []struct {
+		file string
+		want string
+	}{
+		{"blast.fasta", ">P1\nACGTRAA\n"},
+		{"kraken2.fasta", ">P1|kraken:taxid|7\nACGTRAA\n"},
+		{"sintax.fasta", ">P1;tax=d:Animalia,p:Arthropoda,c:Insecta,o:Lepidoptera,f:FamilyA,g:Polyneura,s:Polyneura_alpha\nACGTRAA\n"},
+		{"idtaxa_seqs.fasta", ">P1\nACGTRAA\n"},
+		{"idtaxa_lineage.tsv", "P1\tRoot;Animalia;Arthropoda;Insecta;Lepidoptera;FamilyA;Polyneura;Polyneura_alpha\n"},
+		{"rdp_train_seqs.fasta", ">P1\tRoot;Animalia;Arthropoda;Insecta;Lepidoptera;FamilyA;Polyneura;Polyneura_alpha\nACGTRAA\n"},
+		{"protax_seqs.fasta", ">P1\nNNNACGTR-AANN\n"},
+		{"protax_seqid2tax.tsv", "P1\tAnimalia;Arthropoda;Insecta;Lepidoptera;FamilyA;Polyneura;Polyneura_alpha\n"},
+		{"protax_refs.csv", "phylum,class,order,family,genus,species,dna_barcode\nArthropoda,Insecta,Lepidoptera,FamilyA,Polyneura,Polyneura_alpha,NNNACGTR-AANN\n"},
+	} {
+		got, err := os.ReadFile(filepath.Join(outDir, tc.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("%s:\ngot:  %q\nwant: %q", tc.file, got, tc.want)
+		}
+	}
+}
+
+func TestFormatReportCountsIdenticalAfterCleaning(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, protaxHomonymTaxa, map[string]int{"P1": 7, "P2": 7})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nNN-ACGT\n>P2\nACGT--\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	reportPath := filepath.Join(dir, "report.json")
+	cfg := FormatConfig{
+		Classifiers: []string{"blast"},
+		Input:       input,
+		OutDir:      outDir,
+		TaxdumpDir:  taxdumpDir,
+		ReportPath:  reportPath,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	blast, err := os.ReadFile(filepath.Join(outDir, "blast.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ">P1\nACGT\n>P2\nACGT\n"; string(blast) != want {
+		t.Fatalf("blast.fasta:\ngot:  %q\nwant: %q", blast, want)
+	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Written                int `json:"written"`
+		IdenticalAfterCleaning int `json:"identical_after_cleaning"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatalf("parse report: %v", err)
+	}
+	if report.Written != 2 || report.IdenticalAfterCleaning != 1 {
+		t.Fatalf("report written=%d identical_after_cleaning=%d, want 2 and 1", report.Written, report.IdenticalAfterCleaning)
 	}
 }
 
