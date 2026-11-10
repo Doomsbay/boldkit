@@ -2,7 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [v0.9.0] (unreleased)
+## [v0.9.0]
+
+Verified against v0.8.1 on the 27-Mar-2026 snapshot: extract and default split outputs are byte-identical; `sintax.fasta` differs only in 52 of 1,663,430 headers (homonym-disambiguated name spellings). For the benchmark library built with `-qc-gap-policy keep -qc-min-length 200 -qc-max-length 700 -placeholder-policy genus`, QC keeps 4,510,020 of 19,269,979 COI-5P records (against 3,051,369 under the default drop policy), `seen_train` grows to 1,753,000 references (from 1,696,585 in the v0.6.0-era library), and every classifier output carries the same 1,753,000 record IDs with the sequence form its tool requires.
 
 ### Added
 - `split` writes `species_partitions.tsv` next to `split_report.json`: one sorted row per species with per-bucket record counts, total records and distinct barcode groups, so a target species' destination is directly visible without re-deriving it from the FASTA outputs. Records without a species label (or parked by the placeholder policy) are aggregated under `(unlabeled)` so every column reconciles exactly with the record counts in `split_report.json`.
