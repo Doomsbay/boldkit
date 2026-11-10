@@ -7,6 +7,7 @@ import (
 
 	"github.com/Doomsbay/BoldKit/internal/extract"
 	boldio "github.com/Doomsbay/BoldKit/internal/io"
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 )
 
 func runExtract(args []string) {
@@ -16,15 +17,17 @@ func runExtract(args []string) {
 	curateProtocol := fs.String("curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bioscan-5m)")
 	curateReport := fs.String("curate-report", "", "Optional extraction curation JSON report path")
 	curateAudit := fs.String("curate-audit", "", "Optional extraction curation audit TSV path")
+	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep labels verbatim, empty the species and keep the genus (genus), or drop the records (exclude)")
 	progressOn := fs.Bool("progress", true, "Show progress bar")
 	force := fs.Bool("force", false, "Overwrite existing outputs")
 	if err := fs.Parse(args); err != nil {
 		fatalf("parse args failed: %v", err)
 	}
 	curationCfg := extract.CurationConfig{
-		Protocol:   *curateProtocol,
-		ReportPath: *curateReport,
-		AuditPath:  *curateAudit,
+		Protocol:          *curateProtocol,
+		ReportPath:        *curateReport,
+		AuditPath:         *curateAudit,
+		PlaceholderPolicy: *placeholderPolicy,
 	}.Normalized()
 	if err := curationCfg.Validate(); err != nil {
 		fatalf("invalid extraction curation config: %v", err)

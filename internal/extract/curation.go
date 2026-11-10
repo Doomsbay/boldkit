@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 )
 
 const (
@@ -13,9 +15,10 @@ const (
 )
 
 type CurationConfig struct {
-	Protocol   string
-	ReportPath string
-	AuditPath  string
+	Protocol          string
+	ReportPath        string
+	AuditPath         string
+	PlaceholderPolicy string
 }
 
 func (c CurationConfig) Normalized() CurationConfig {
@@ -25,6 +28,10 @@ func (c CurationConfig) Normalized() CurationConfig {
 	}
 	c.ReportPath = strings.TrimSpace(c.ReportPath)
 	c.AuditPath = strings.TrimSpace(c.AuditPath)
+	c.PlaceholderPolicy = strings.ToLower(strings.TrimSpace(c.PlaceholderPolicy))
+	if c.PlaceholderPolicy == "" {
+		c.PlaceholderPolicy = boldtaxonomy.PlaceholderPolicyKeep
+	}
 	return c
 }
 
@@ -34,6 +41,9 @@ func (c CurationConfig) Validate() error {
 		// known profile
 	default:
 		return fmt.Errorf("unknown protocol %q (supported: %s,%s)", c.Protocol, ProtocolNone, ProtocolBioscan5M)
+	}
+	if err := boldtaxonomy.ValidatePlaceholderPolicy(c.PlaceholderPolicy); err != nil {
+		return err
 	}
 	if c.ReportPath != "" && filepath.Clean(c.ReportPath) == "." {
 		return fmt.Errorf("invalid report path %q", c.ReportPath)

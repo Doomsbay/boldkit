@@ -550,12 +550,12 @@ func TestBuildSplitPlanDetectsConflictsWithoutQC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, invalidIDs, err := loadProcessLabelMap(taxonkit, fastaIDs)
+	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy())
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, DefaultStrategy())
 	if err != nil {
 		t.Fatalf("buildSplitPlan: %v", err)
 	}
@@ -584,14 +584,14 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, invalidIDs, err := loadProcessLabelMap(taxonkit, fastaIDs)
+	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	raiseSeenBar := DefaultStrategy()
 	raiseSeenBar.MinSeenRecords = 20
-	_, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, raiseSeenBar)
+	_, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, raiseSeenBar)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +601,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	noHeldout := DefaultStrategy()
 	noHeldout.HeldoutFrac = 0
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, noHeldout)
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, noHeldout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	allHeldout := DefaultStrategy()
 	allHeldout.HeldoutFrac = 1
-	plan, stats, err = buildSplitPlan(input, labels, invalidIDs, nil, allHeldout)
+	plan, stats, err = buildSplitPlan(input, pl.labels, pl.invalid, nil, allHeldout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +634,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	tightTest := DefaultStrategy()
 	tightTest.MaxTestTargetPerClass = 1
-	plan, stats, err = buildSplitPlan(input, labels, invalidIDs, nil, tightTest)
+	plan, stats, err = buildSplitPlan(input, pl.labels, pl.invalid, nil, tightTest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -652,7 +652,7 @@ func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
 
 	outOfRange := DefaultStrategy()
 	outOfRange.SeenValTarget = 1.5
-	if _, _, err := buildSplitPlan(input, labels, invalidIDs, nil, outOfRange); err == nil {
+	if _, _, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, outOfRange); err == nil {
 		t.Fatal("expected out-of-range fraction to fail")
 	}
 }
@@ -753,6 +753,82 @@ func TestSplitGroupsFramedVariantsByCleanedBarcode(t *testing.T) {
 	}
 }
 
+func TestSplitPlaceholderPolicyGenusParksPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nACGTACGTAC\n>P2\nTTTTGGCCAA\n>P3\nAAAAACCCCC\n>P4\nGGGGGTTTTT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	taxonkit := filepath.Join(dir, "taxonkit_input.tsv")
+	if err := os.WriteFile(taxonkit, []byte("processid\tspecies\nP1\tAus sp. BOLD:AAA1234\nP2\tBeta\nP3\tBeta\nP4\tBeta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeSplitTaxdump(t, taxdumpDir, []string{"P1", "P2", "P3", "P4"})
+
+	strategy := DefaultStrategy()
+	strategy.MinSeenRecords = 1
+	strategy.MinSeenBarcodes = 1
+	run := func(outDir, policy string) splitReport {
+		t.Helper()
+		if err := SplitOne(Config{
+			Input:             input,
+			OutDir:            outDir,
+			TaxonkitInput:     taxonkit,
+			Classifiers:       []string{"blast"},
+			TaxdumpDir:        taxdumpDir,
+			RunQC:             true,
+			Strategy:          strategy,
+			PlaceholderPolicy: policy,
+			QC:                qc.Config{GapPolicy: qc.GapPolicyDrop, DedupeSeqs: true, DedupeIDs: true},
+		}); err != nil {
+			t.Fatalf("SplitOne (%s): %v", policy, err)
+		}
+		data, err := os.ReadFile(filepath.Join(outDir, "split_report.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report splitReport
+		if err := json.Unmarshal(data, &report); err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+
+	genus := run(filepath.Join(dir, "libs-genus"), "genus")
+	if genus.PlaceholderPolicy != "genus" || genus.Stats.PlaceholderRecords != 1 {
+		t.Fatalf("genus report: %+v", genus)
+	}
+	pretrain, err := os.ReadFile(filepath.Join(dir, "libs-genus", bucketPretrain+".fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pretrain), ">P1") {
+		t.Fatalf("placeholder record not parked in pretrain under genus policy: %q", pretrain)
+	}
+	for _, bucket := range []string{bucketSeenTrain, bucketSeenVal, bucketSeenTest} {
+		data, err := os.ReadFile(filepath.Join(dir, "libs-genus", bucket+".fasta"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), ">P1") {
+			t.Errorf("placeholder record leaked into %s under genus policy", bucket)
+		}
+	}
+
+	keep := run(filepath.Join(dir, "libs-keep"), "")
+	if keep.PlaceholderPolicy != "keep" || keep.Stats.PlaceholderRecords != 0 {
+		t.Fatalf("keep report: %+v", keep)
+	}
+	pretrain, err = os.ReadFile(filepath.Join(dir, "libs-keep", bucketPretrain+".fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(pretrain), ">P1") {
+		t.Fatalf("placeholder record parked in pretrain under default keep policy: %q", pretrain)
+	}
+}
+
 func TestLoadProcessLabelMapTrimsSpeciesLabels(t *testing.T) {
 	dir := t.TempDir()
 	taxonkit := filepath.Join(dir, "taxonkit_input.tsv")
@@ -765,20 +841,20 @@ func TestLoadProcessLabelMapTrimsSpeciesLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	labels, invalid, err := loadProcessLabelMap(taxonkit, map[string]struct{}{"P1": {}, "P2": {}, "P3": {}, "P4": {}})
+	pl, err := loadProcessLabelMap(taxonkit, map[string]struct{}{"P1": {}, "P2": {}, "P3": {}, "P4": {}}, "")
 	if err != nil {
 		t.Fatalf("loadProcessLabelMap: %v", err)
 	}
 	for pid, want := range map[string]string{"P1": "Alpha", "P2": "Alpha"} {
-		if got := labels[pid]; got != want {
+		if got := pl.labels[pid]; got != want {
 			t.Errorf("label[%s] = %q, want %q", pid, got, want)
 		}
 	}
 	for _, pid := range []string{"P3", "P4"} {
-		if _, ok := invalid[pid]; !ok {
+		if _, ok := pl.invalid[pid]; !ok {
 			t.Errorf("expected %s with blank/null species to be invalid", pid)
 		}
-		if _, ok := labels[pid]; ok {
+		if _, ok := pl.labels[pid]; ok {
 			t.Errorf("expected %s to have no label", pid)
 		}
 	}
@@ -816,7 +892,7 @@ func TestSplitIncludeSpeciesForcesSeenWithTrainingRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, invalidIDs, err := loadProcessLabelMap(taxonkit, fastaIDs)
+	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -824,7 +900,7 @@ func TestSplitIncludeSpeciesForcesSeenWithTrainingRecord(t *testing.T) {
 	strategy := DefaultStrategy()
 	strategy.IncludeSpecies = []string{"Alpha"}
 	strategy.HoldoutSpecies = []string{"Alpha"}
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy)
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -848,12 +924,12 @@ func TestSplitIncludeSpeciesGuaranteesTrainingWithTwoGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, invalidIDs, err := loadProcessLabelMap(taxonkit, fastaIDs)
+	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy())
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, DefaultStrategy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -868,7 +944,7 @@ func TestSplitIncludeSpeciesGuaranteesTrainingWithTwoGroups(t *testing.T) {
 
 	strategy := DefaultStrategy()
 	strategy.IncludeSpecies = []string{"Delta"}
-	forcedPlan, forcedStats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy)
+	forcedPlan, forcedStats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -894,14 +970,14 @@ func TestSplitHoldoutSpeciesForcedToHeldout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, invalidIDs, err := loadProcessLabelMap(taxonkit, fastaIDs)
+	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	strategy := DefaultStrategy()
 	strategy.HoldoutSpecies = []string{"Gamma", "NoSuchSpecies"}
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, strategy)
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -929,12 +1005,12 @@ func TestBuildSplitPlanDefaultStrategyGoldenBuckets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, invalidIDs, err := loadProcessLabelMap(taxonkit, fastaIDs)
+	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, labels, invalidIDs, nil, DefaultStrategy())
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, DefaultStrategy())
 	if err != nil {
 		t.Fatalf("buildSplitPlan: %v", err)
 	}

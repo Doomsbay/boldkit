@@ -46,14 +46,15 @@ func ValidateClassifiers(classifiers []string) error {
 }
 
 type FormatConfig struct {
-	Classifiers  []string
-	RequireRanks []string
-	Input        string
-	OutDir       string
-	TaxdumpDir   string
-	TaxidMapPath string
-	ReportPath   string
-	Progress     bool
+	Classifiers       []string
+	RequireRanks      []string
+	PlaceholderPolicy string
+	Input             string
+	OutDir            string
+	TaxdumpDir        string
+	TaxidMapPath      string
+	ReportPath        string
+	Progress          bool
 }
 
 type formatStats struct {
@@ -61,11 +62,13 @@ type formatStats struct {
 	Written                int
 	MissingTaxID           int
 	MissingRanks           int
+	Placeholders           int
 	IdenticalAfterCleaning int
 }
 
 type formatReport struct {
 	qc.Stats
+	Placeholders           int `json:"placeholders_excluded"`
 	IdenticalAfterCleaning int `json:"identical_after_cleaning"`
 }
 
@@ -156,6 +159,12 @@ func FormatFasta(cfg FormatConfig) error {
 			return nil
 		}
 		lineage := dump.Lineage(taxid)
+		lineage, keep := lineageForPolicy(cfg.PlaceholderPolicy, lineage)
+		if !keep {
+			stats.Placeholders++
+			updateByteProgress(bar, counter, &lastCount)
+			return nil
+		}
 		if !boldtaxonomy.HasAllRanks(lineage, cfg.RequireRanks) {
 			stats.MissingRanks++
 			updateByteProgress(bar, counter, &lastCount)
@@ -261,6 +270,7 @@ func FormatFasta(cfg FormatConfig) error {
 				MissingTaxID: stats.MissingTaxID,
 				MissingRanks: stats.MissingRanks,
 			},
+			Placeholders:           stats.Placeholders,
 			IdenticalAfterCleaning: stats.IdenticalAfterCleaning,
 		}); err != nil {
 			out.Abort()
@@ -270,7 +280,7 @@ func FormatFasta(cfg FormatConfig) error {
 			return fmt.Errorf("publish format report: %w", err)
 		}
 	}
-	util.Logf("format: total=%d kept=%d missing-taxid=%d missing-ranks=%d identical-after-clean=%d", stats.Total, stats.Written, stats.MissingTaxID, stats.MissingRanks, stats.IdenticalAfterCleaning)
+	util.Logf("format: total=%d kept=%d missing-taxid=%d missing-ranks=%d placeholders-excluded=%d identical-after-clean=%d", stats.Total, stats.Written, stats.MissingTaxID, stats.MissingRanks, stats.Placeholders, stats.IdenticalAfterCleaning)
 	return nil
 }
 
@@ -359,6 +369,25 @@ func formatFastaRdp(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonom
 
 var protaxCSVRanks = []string{"phylum", "class", "order", "family", "genus", "species"}
 
+func lineageForPolicy(policy string, lineage map[string]string) (map[string]string, bool) {
+	switch policy {
+	case boldtaxonomy.PlaceholderPolicyGenus:
+		if boldtaxonomy.IsPlaceholderSpecies(lineage["species"]) {
+			suppressed := make(map[string]string, len(lineage))
+			for rank, name := range lineage {
+				suppressed[rank] = name
+			}
+			delete(suppressed, "species")
+			return suppressed, true
+		}
+	case boldtaxonomy.PlaceholderPolicyExclude:
+		if boldtaxonomy.IsPlaceholderSpecies(lineage["species"]) {
+			return nil, false
+		}
+	}
+	return lineage, true
+}
+
 func forEachAcceptedRecord(cfg FormatConfig, taxidMap map[string]int, dump *boldtaxonomy.TaxDump, fn func(rec boldio.FASTARecord, lineage map[string]string) error) error {
 	in, err := boldio.OpenInput(cfg.Input)
 	if err != nil {
@@ -377,6 +406,10 @@ func forEachAcceptedRecord(cfg FormatConfig, taxidMap map[string]int, dump *bold
 			return nil
 		}
 		lineage := dump.Lineage(taxid)
+		lineage, keep := lineageForPolicy(cfg.PlaceholderPolicy, lineage)
+		if !keep {
+			return nil
+		}
 		if !boldtaxonomy.HasAllRanks(lineage, cfg.RequireRanks) {
 			return nil
 		}

@@ -30,6 +30,7 @@ func runClassify(args []string) {
 	qcMaxAmbig := fs.Int("qc-max-ambig", 0, "QC maximum IUPAC ambiguous count")
 	qcMaxInvalid := fs.Int("qc-max-invalid", 0, "QC maximum invalid character count")
 	qcGapPolicy := fs.String("qc-gap-policy", qc.GapPolicyDrop, "QC gap handling: drop records containing gaps, merge across gaps (remove gaps, join flanks), or keep the alignment frame (terminal gaps become N, internal gaps preserved)")
+	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep lineages verbatim (keep), drop the species rank and keep the genus (genus), or drop the records (exclude)")
 	qcDedupe := fs.Bool("qc-dedupe", true, "QC drop duplicate sequences")
 	qcDedupeIDs := fs.Bool("qc-dedupe-ids", true, "QC drop duplicate IDs")
 	qcProgress := fs.Bool("qc-progress", true, "Show QC progress bar (approximate)")
@@ -49,15 +50,19 @@ func runClassify(args []string) {
 	if err := qc.ValidateGapPolicy(*qcGapPolicy); err != nil {
 		fatalf("%v", err)
 	}
+	if err := boldtaxonomy.ValidatePlaceholderPolicy(*placeholderPolicy); err != nil {
+		fatalf("%v", err)
+	}
 
 	run := func(input, outDir string) error {
 		return classify.Classify(classify.Config{
-			Input:        input,
-			OutDir:       outDir,
-			Classifiers:  classifierList,
-			Ranks:        ranks,
-			TaxdumpDir:   *taxdumpDir,
-			TaxidMapPath: *taxidMap,
+			Input:             input,
+			OutDir:            outDir,
+			Classifiers:       classifierList,
+			Ranks:             ranks,
+			PlaceholderPolicy: *placeholderPolicy,
+			TaxdumpDir:        *taxdumpDir,
+			TaxidMapPath:      *taxidMap,
 			QC: qc.Config{
 				MinLen:     *qcMin,
 				MaxLen:     *qcMax,

@@ -12,17 +12,18 @@ import (
 )
 
 type Config struct {
-	Input          string
-	OutDir         string
-	Classifiers    []string
-	Ranks          []string
-	TaxdumpDir     string
-	TaxidMapPath   string
-	QC             qc.Config
-	QCOnly         bool
-	Compress       bool
-	Force          bool
-	FormatProgress bool
+	Input             string
+	OutDir            string
+	Classifiers       []string
+	Ranks             []string
+	PlaceholderPolicy string
+	TaxdumpDir        string
+	TaxidMapPath      string
+	QC                qc.Config
+	QCOnly            bool
+	Compress          bool
+	Force             bool
+	FormatProgress    bool
 }
 
 func Classify(cfg Config) error {
@@ -65,13 +66,14 @@ func Classify(cfg Config) error {
 		name := strings.ToLower(classifier)
 		outPath := filepath.Join(cfg.OutDir, name)
 		formatCfg := format.FormatConfig{
-			Classifiers:  []string{name},
-			RequireRanks: cfg.Ranks,
-			Input:        qcOut,
-			OutDir:       outPath,
-			TaxdumpDir:   cfg.TaxdumpDir,
-			TaxidMapPath: cfg.TaxidMapPath,
-			Progress:     cfg.FormatProgress,
+			Classifiers:       []string{name},
+			RequireRanks:      cfg.Ranks,
+			PlaceholderPolicy: cfg.PlaceholderPolicy,
+			Input:             qcOut,
+			OutDir:            outPath,
+			TaxdumpDir:        cfg.TaxdumpDir,
+			TaxidMapPath:      cfg.TaxidMapPath,
+			Progress:          cfg.FormatProgress,
 		}
 		util.Logf("Format %s -> %s", name, outPath)
 		if err := format.FormatFasta(formatCfg); err != nil {

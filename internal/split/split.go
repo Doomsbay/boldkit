@@ -9,6 +9,7 @@ import (
 	"github.com/Doomsbay/BoldKit/internal/format"
 	boldio "github.com/Doomsbay/BoldKit/internal/io"
 	"github.com/Doomsbay/BoldKit/internal/qc"
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
@@ -40,6 +41,8 @@ type splitStats struct {
 	ConflictGroups   int `json:"conflict_groups"`
 	ConflictRecords  int `json:"conflict_records"`
 
+	PlaceholderRecords int `json:"placeholder_records"`
+
 	ForcedSeenClasses    int `json:"forced_seen_classes"`
 	ForcedHeldoutClasses int `json:"forced_heldout_classes"`
 	IncludeUnknown       int `json:"include_unknown"`
@@ -69,41 +72,50 @@ func newStrategyReport(s SplitStrategy) strategyReport {
 }
 
 type splitReport struct {
-	Input       string         `json:"input"`
-	OutDir      string         `json:"out_dir"`
-	Classifiers []string       `json:"classifiers"`
-	PrunedTaxa  int            `json:"pruned_taxids"`
-	Strategy    strategyReport `json:"strategy"`
-	Stats       splitStats     `json:"stats"`
+	Input             string         `json:"input"`
+	OutDir            string         `json:"out_dir"`
+	Classifiers       []string       `json:"classifiers"`
+	PlaceholderPolicy string         `json:"placeholder_policy"`
+	PrunedTaxa        int            `json:"pruned_taxids"`
+	Strategy          strategyReport `json:"strategy"`
+	Stats             splitStats     `json:"stats"`
 }
 
 type Config struct {
-	Input          string
-	OutDir         string
-	TaxonkitInput  string
-	Ranks          []string
-	Classifiers    []string
-	TaxdumpDir     string
-	TaxidMapPath   string
-	QC             qc.Config
-	RunQC          bool
-	FormatProgress bool
-	Strategy       SplitStrategy
+	Input             string
+	OutDir            string
+	TaxonkitInput     string
+	Ranks             []string
+	Classifiers       []string
+	TaxdumpDir        string
+	TaxidMapPath      string
+	QC                qc.Config
+	RunQC             bool
+	FormatProgress    bool
+	Strategy          SplitStrategy
+	PlaceholderPolicy string
 }
 
 func SplitOne(cfg Config) error {
+	placeholderPolicy := strings.ToLower(strings.TrimSpace(cfg.PlaceholderPolicy))
+	if placeholderPolicy == "" {
+		placeholderPolicy = boldtaxonomy.PlaceholderPolicyKeep
+	}
+	if err := boldtaxonomy.ValidatePlaceholderPolicy(placeholderPolicy); err != nil {
+		return err
+	}
+
 	splitInput := cfg.Input
 	var (
-		conflicts  conflictReport
-		labels     map[string]string
-		invalidIDs map[string]struct{}
+		conflicts conflictReport
+		labels    *processLabels
 	)
 	if cfg.RunQC {
 		fastaIDs, err := collectFastaIDs(cfg.Input, cfg.QC.DedupeIDs)
 		if err != nil {
 			return err
 		}
-		labels, invalidIDs, err = loadProcessLabelMap(cfg.TaxonkitInput, fastaIDs)
+		labels, err = loadProcessLabelMap(cfg.TaxonkitInput, fastaIDs, placeholderPolicy)
 		if err != nil {
 			return err
 		}
@@ -118,7 +130,7 @@ func SplitOne(cfg Config) error {
 		if err != nil {
 			return err
 		}
-		conflicts, err = detectSequenceLabelConflicts(cfg.Input, labels, invalidIDs, filter, qcCfg.DedupeIDs)
+		conflicts, err = detectSequenceLabelConflicts(cfg.Input, labels.labels, labels.invalid, filter, qcCfg.DedupeIDs)
 		if err != nil {
 			return err
 		}
@@ -131,7 +143,7 @@ func SplitOne(cfg Config) error {
 		if err != nil {
 			return err
 		}
-		labels, invalidIDs, err = loadProcessLabelMap(cfg.TaxonkitInput, fastaIDs)
+		labels, err = loadProcessLabelMap(cfg.TaxonkitInput, fastaIDs, placeholderPolicy)
 		if err != nil {
 			return err
 		}
@@ -141,16 +153,17 @@ func SplitOne(cfg Config) error {
 	if strategy.isZero() {
 		strategy = DefaultStrategy()
 	}
-	plan, stats, err := buildSplitPlan(splitInput, labels, invalidIDs, conflicts.hashes, strategy)
+	plan, stats, err := buildSplitPlan(splitInput, labels.labels, labels.invalid, conflicts.hashes, strategy)
 	if err != nil {
 		return err
 	}
+	stats.PlaceholderRecords = labels.placeholder
 	if cfg.RunQC {
 		stats.ConflictGroups = conflicts.groups
 		stats.ConflictRecords = conflicts.records
 	}
 
-	writeStats, seenTrainIDs, err := writeSplitFastas(splitInput, cfg.OutDir, plan, labels)
+	writeStats, seenTrainIDs, err := writeSplitFastas(splitInput, cfg.OutDir, plan, labels.labels)
 	if err != nil {
 		return err
 	}
@@ -172,13 +185,14 @@ func SplitOne(cfg Config) error {
 	formatOut := filepath.Join(cfg.OutDir, "formatted")
 	util.Logf("split: format references from %s -> %s", seenTrain, formatOut)
 	if err := format.FormatFasta(format.FormatConfig{
-		Classifiers:  cfg.Classifiers,
-		RequireRanks: cfg.Ranks,
-		Input:        seenTrain,
-		OutDir:       formatOut,
-		TaxdumpDir:   prunedDir,
-		TaxidMapPath: filepath.Join(prunedDir, "taxid.map"),
-		Progress:     cfg.FormatProgress,
+		Classifiers:       cfg.Classifiers,
+		RequireRanks:      cfg.Ranks,
+		PlaceholderPolicy: placeholderPolicy,
+		Input:             seenTrain,
+		OutDir:            formatOut,
+		TaxdumpDir:        prunedDir,
+		TaxidMapPath:      filepath.Join(prunedDir, "taxid.map"),
+		Progress:          cfg.FormatProgress,
 	}); err != nil {
 		return fmt.Errorf("format references: %w", err)
 	}
@@ -187,12 +201,13 @@ func SplitOne(cfg Config) error {
 	util.Logf("split: pruned taxdump -> %s (kept_taxids=%d)", prunedDir, keptTaxids)
 	reportPath := filepath.Join(cfg.OutDir, "split_report.json")
 	if err := writeSplitReport(reportPath, splitReport{
-		Input:       splitInput,
-		OutDir:      cfg.OutDir,
-		Classifiers: cfg.Classifiers,
-		PrunedTaxa:  keptTaxids,
-		Strategy:    newStrategyReport(strategy),
-		Stats:       stats,
+		Input:             splitInput,
+		OutDir:            cfg.OutDir,
+		Classifiers:       cfg.Classifiers,
+		PlaceholderPolicy: placeholderPolicy,
+		PrunedTaxa:        keptTaxids,
+		Strategy:          newStrategyReport(strategy),
+		Stats:             stats,
 	}); err != nil {
 		return err
 	}
@@ -229,10 +244,16 @@ func collectFastaIDs(input string, allowDuplicates bool) (map[string]struct{}, e
 	return ids, nil
 }
 
-func loadProcessLabelMap(path string, wantedIDs map[string]struct{}) (map[string]string, map[string]struct{}, error) {
+type processLabels struct {
+	labels      map[string]string
+	invalid     map[string]struct{}
+	placeholder int
+}
+
+func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholderPolicy string) (*processLabels, error) {
 	in, err := boldio.OpenInput(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open taxonkit input: %w", err)
+		return nil, fmt.Errorf("open taxonkit input: %w", err)
 	}
 	defer func() {
 		_ = in.Close()
@@ -244,6 +265,7 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}) (map[string
 	idxSpecies := -1
 	labels := make(map[string]string, len(wantedIDs))
 	invalid := make(map[string]struct{})
+	placeholder := 0
 	found := 0
 
 	err = boldio.ParseTSV(in, opts, func(row boldio.Row) error {
@@ -274,6 +296,11 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}) (map[string
 			invalid[pid] = struct{}{}
 			return nil
 		}
+		if placeholderPolicy != boldtaxonomy.PlaceholderPolicyKeep && boldtaxonomy.IsPlaceholderSpecies(species) {
+			invalid[pid] = struct{}{}
+			placeholder++
+			return nil
+		}
 		label := species
 		if prev, ok := labels[pid]; ok && prev != label {
 			return fmt.Errorf("line %d: processid %s maps to multiple labels (%s, %s)", row.Line, pid, prev, label)
@@ -283,7 +310,7 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}) (map[string
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	for pid := range wantedIDs {
@@ -296,12 +323,15 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}) (map[string
 		invalid[pid] = struct{}{}
 	}
 	if found == 0 {
-		return nil, nil, fmt.Errorf("taxonkit input has no matching process IDs for input FASTA: %s", path)
+		return nil, fmt.Errorf("taxonkit input has no matching process IDs for input FASTA: %s", path)
 	}
 	if len(invalid) > 0 {
 		util.Logf("split: %d records missing species label (moved to %s)", len(invalid), bucketPretrain)
 	}
-	return labels, invalid, nil
+	if placeholder > 0 {
+		util.Logf("split: %d placeholder-species records moved to %s (policy %s)", placeholder, bucketPretrain, placeholderPolicy)
+	}
+	return &processLabels{labels: labels, invalid: invalid, placeholder: placeholder}, nil
 }
 
 func writeSplitReport(path string, report splitReport) error {

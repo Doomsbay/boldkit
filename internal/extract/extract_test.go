@@ -191,6 +191,68 @@ func entryNames(entries []os.DirEntry) []string {
 	return names
 }
 
+func TestBuildTaxonkitPlaceholderPolicy(t *testing.T) {
+	tmp := t.TempDir()
+	input := filepath.Join(tmp, "input.tsv")
+	content := strings.Join([]string{
+		"processid\tbin_uri\tkingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies",
+		"P1\tBOLD:AAA0001\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp.",
+		"P2\tBOLD:AAA0002\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\t",
+		"P3\tBOLD:AAA0003\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\t\tDoe sp.",
+		"P4\tBOLD:AAA0004\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis lupus",
+	}, "\n") + "\n"
+	if err := os.WriteFile(input, []byte(content), 0o644); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+
+	run := func(name, policy string) string {
+		t.Helper()
+		output := filepath.Join(tmp, name)
+		cfg := CurationConfig{PlaceholderPolicy: policy}.Normalized()
+		if _, err := BuildTaxonkit(input, output, 0, -1, cfg); err != nil {
+			t.Fatalf("BuildTaxonkit (%s): %v", policy, err)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+
+	keep := run("out-keep.tsv", "")
+	for _, want := range []string{
+		"Canis\tCanis sp.\tP1",
+		"Canis\tCanis sp. BOLD:AAA0002\tP2",
+		"\tDoe sp.\tP3",
+		"Canis\tCanis lupus\tP4",
+	} {
+		if !strings.Contains(keep, want) {
+			t.Errorf("keep policy: missing %q in:\n%s", want, keep)
+		}
+	}
+
+	genus := run("out-genus.tsv", "genus")
+	for _, want := range []string{
+		"Canis\t\tP1",
+		"Canis\t\tP2",
+		"Doe\t\tP3",
+		"Canis\tCanis lupus\tP4",
+	} {
+		if !strings.Contains(genus, want) {
+			t.Errorf("genus policy: missing %q in:\n%s", want, genus)
+		}
+	}
+	if strings.Contains(genus, "sp.") {
+		t.Errorf("genus policy left a placeholder species:\n%s", genus)
+	}
+
+	exclude := run("out-exclude.tsv", "exclude")
+	lines := strings.Split(strings.TrimSpace(exclude), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[1], "Canis\tCanis lupus\tP4") {
+		t.Fatalf("exclude policy should keep only the resolved species row, got:\n%s", exclude)
+	}
+}
+
 func TestBuildTaxonkitProcessIDFallbackByProtocol(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")

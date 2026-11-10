@@ -41,6 +41,7 @@ func runSplit(args []string) {
 	qcMaxAmbig := fs.Int("qc-max-ambig", 0, "QC maximum IUPAC ambiguous count")
 	qcMaxInvalid := fs.Int("qc-max-invalid", 0, "QC maximum invalid character count")
 	qcGapPolicy := fs.String("qc-gap-policy", qc.GapPolicyDrop, "QC gap handling: drop records containing gaps, merge across gaps (remove gaps, join flanks), or keep the alignment frame (terminal gaps become N, internal gaps preserved)")
+	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep labels as classes (keep), or move placeholder records to pretrain (genus, exclude)")
 	qcDedupe := fs.Bool("qc-dedupe", true, "QC drop duplicate sequences")
 	qcDedupeIDs := fs.Bool("qc-dedupe-ids", true, "QC drop duplicate IDs")
 	qcProgress := fs.Bool("qc-progress", true, "Show QC progress bar (approximate)")
@@ -55,6 +56,9 @@ func runSplit(args []string) {
 		fatalf("classifier must not be empty")
 	}
 	if err := qc.ValidateGapPolicy(*qcGapPolicy); err != nil {
+		fatalf("%v", err)
+	}
+	if err := boldtaxonomy.ValidatePlaceholderPolicy(*placeholderPolicy); err != nil {
 		fatalf("%v", err)
 	}
 	if *includeSpecies != "" {
@@ -74,16 +78,17 @@ func runSplit(args []string) {
 
 	run := func(input, outDir string) error {
 		return split.SplitOne(split.Config{
-			Input:          input,
-			OutDir:         outDir,
-			TaxonkitInput:  *taxonkitIn,
-			Ranks:          ranks,
-			Classifiers:    classifierList,
-			TaxdumpDir:     *taxdumpDir,
-			TaxidMapPath:   *taxidMap,
-			RunQC:          *runQC,
-			FormatProgress: *formatProgress,
-			Strategy:       strategy,
+			Input:             input,
+			OutDir:            outDir,
+			TaxonkitInput:     *taxonkitIn,
+			Ranks:             ranks,
+			Classifiers:       classifierList,
+			TaxdumpDir:        *taxdumpDir,
+			TaxidMapPath:      *taxidMap,
+			RunQC:             *runQC,
+			FormatProgress:    *formatProgress,
+			Strategy:          strategy,
+			PlaceholderPolicy: *placeholderPolicy,
 			QC: qc.Config{
 				MinLen:     *qcMin,
 				MaxLen:     *qcMax,

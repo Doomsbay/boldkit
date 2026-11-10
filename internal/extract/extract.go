@@ -8,6 +8,7 @@ import (
 
 	boldio "github.com/Doomsbay/BoldKit/internal/io"
 	boldprogress "github.com/Doomsbay/BoldKit/internal/progress"
+	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
@@ -46,6 +47,7 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 	opts.SkipProgressFirstRow = true
 
 	var rowCount int
+	var placeholderCount int
 	var (
 		idxProcess   = -1
 		idxBin       = -1
@@ -101,7 +103,30 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 			return fmt.Errorf("line %d curation failed: %w", rowCount+1, err)
 		}
 
-		if record.Genus != "" && record.Species == "" {
+		placeholderDropped := false
+		if boldtaxonomy.IsPlaceholderSpecies(record.Species) {
+			switch curationCfg.PlaceholderPolicy {
+			case boldtaxonomy.PlaceholderPolicyGenus:
+				if record.Genus == "" {
+					if fields := strings.Fields(record.Species); len(fields) > 0 {
+						record.Genus = fields[0]
+					}
+				}
+				record.Species = ""
+				placeholderCount++
+			case boldtaxonomy.PlaceholderPolicyExclude:
+				placeholderDropped = true
+				placeholderCount++
+			}
+		} else if record.Species == "" && record.Genus != "" && curationCfg.PlaceholderPolicy == boldtaxonomy.PlaceholderPolicyExclude {
+			placeholderDropped = true
+			placeholderCount++
+		}
+		if placeholderDropped {
+			return nil
+		}
+
+		if record.Genus != "" && record.Species == "" && curationCfg.PlaceholderPolicy == boldtaxonomy.PlaceholderPolicyKeep {
 			suffix := record.BinURI
 			if suffix == "" && !curationCfg.enabled() {
 				suffix = record.ProcessID
@@ -138,6 +163,9 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 	committed = true
 	if err := curator.Publish(); err != nil {
 		return 0, fmt.Errorf("publish curation profile: %w", err)
+	}
+	if placeholderCount > 0 {
+		util.Logf("extract: %d placeholder-species records handled by policy %s", placeholderCount, curationCfg.PlaceholderPolicy)
 	}
 	return rowCount, nil
 }

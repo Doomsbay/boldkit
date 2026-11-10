@@ -723,6 +723,110 @@ func TestFormatSintaxPrefixesFollowRankNames(t *testing.T) {
 	}
 }
 
+var placeholderSpeciesTaxa = []taxonFixture{
+	{1, 1, "kingdom", "Animalia"},
+	{2, 1, "phylum", "Arthropoda"},
+	{3, 2, "class", "Insecta"},
+	{4, 3, "order", "Lepidoptera"},
+	{5, 4, "family", "FamilyA"},
+	{6, 5, "genus", "Aus"},
+	{8, 6, "species", "Aus sp."},
+}
+
+func TestFormatPlaceholderPolicyGenusSuppressesSpecies(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, placeholderSpeciesTaxa, map[string]int{"P8": 8})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P8\nACGTA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	cfg := FormatConfig{
+		Classifiers:       []string{"sintax"},
+		PlaceholderPolicy: "genus",
+		Input:             input,
+		OutDir:            outDir,
+		TaxdumpDir:        taxdumpDir,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(outDir, "sintax.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ">P8;tax=d:Animalia,p:Arthropoda,c:Insecta,o:Lepidoptera,f:FamilyA,g:Aus\nACGTA\n"
+	if string(got) != want {
+		t.Fatalf("sintax fasta:\ngot:  %q\nwant: %q", got, want)
+	}
+
+	keepCfg := cfg
+	keepCfg.PlaceholderPolicy = "keep"
+	keepDir := filepath.Join(dir, "formatted-keep")
+	keepCfg.OutDir = keepDir
+	if err := FormatFasta(keepCfg); err != nil {
+		t.Fatalf("FormatFasta keep: %v", err)
+	}
+	kept, err := os.ReadFile(filepath.Join(keepDir, "sintax.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKeep := ">P8;tax=d:Animalia,p:Arthropoda,c:Insecta,o:Lepidoptera,f:FamilyA,g:Aus,s:Aus_sp.\nACGTA\n"
+	if string(kept) != wantKeep {
+		t.Fatalf("keep-policy sintax fasta:\ngot:  %q\nwant: %q", kept, wantKeep)
+	}
+}
+
+func TestFormatPlaceholderPolicyExcludeDropsRecords(t *testing.T) {
+	dir := t.TempDir()
+	taxdumpDir := filepath.Join(dir, "taxdump")
+	writeTaxdumpFixture(t, taxdumpDir, placeholderSpeciesTaxa, map[string]int{"P8": 8})
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P8\nACGTA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "formatted")
+	reportPath := filepath.Join(dir, "report.json")
+	cfg := FormatConfig{
+		Classifiers:       []string{"blast"},
+		PlaceholderPolicy: "exclude",
+		Input:             input,
+		OutDir:            outDir,
+		TaxdumpDir:        taxdumpDir,
+		ReportPath:        reportPath,
+	}
+	if err := FormatFasta(cfg); err != nil {
+		t.Fatalf("FormatFasta: %v", err)
+	}
+
+	blast, err := os.ReadFile(filepath.Join(outDir, "blast.fasta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blast) != 0 {
+		t.Fatalf("placeholder record not excluded from blast output: %q", blast)
+	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Written      int `json:"written"`
+		Placeholders int `json:"placeholders_excluded"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatalf("parse report: %v", err)
+	}
+	if report.Written != 0 || report.Placeholders != 1 {
+		t.Fatalf("report written=%d placeholders_excluded=%d, want 0 and 1", report.Written, report.Placeholders)
+	}
+}
+
 func TestFormatReportCountsIdenticalAfterCleaning(t *testing.T) {
 	dir := t.TempDir()
 	taxdumpDir := filepath.Join(dir, "taxdump")
