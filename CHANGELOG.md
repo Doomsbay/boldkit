@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
 - Barcode grouping in `split` uses the cleaned form in both the conflict check and the plan build (one shared key), so a barcode aligned with different gap placements or terminal N padding no longer counts as two barcodes that can land in both training and test. Under the default `drop`/`merge` gap policies the QC output contains only ACGT bases, so the key — and therefore the default split — is unchanged. Without `-run-qc` the grouping key now also trims terminal N (gap and case variants were already grouped; terminal-N variants were not).
 - `-require-ranks` now only filters and no longer controls the output rank schema. An empty `-require-ranks` keeps every record instead of silently dropping all of them, and a subset such as `genus,species` no longer shrinks output lineages: classifier outputs always use the standard seven ranks (kingdom→species). Records with missing intermediate ranks are kept — SINTAX/IDTAXA/PROTAX lineages skip the missing ranks, the PROTAX CSV writes empty cells, and RDP synthesizes `<parent>_unclassified_<rank>` placeholder nodes. Records with no name at any standard rank are still dropped and counted as `missing_ranks`. The default `-require-ranks` (all seven ranks) produces byte-identical output to v0.8.1.
 
+### Documentation
+- README now lists the stable artifacts of a `split` run (bucket FASTA names, `taxdump_pruned/`, `formatted/` layout, `species_partitions.tsv`, `split_report.json` fields) as an interface downstream tools can rely on.
+
 ## [v0.8.1]
 
 Verified against v0.8.0 on the 27-Mar-2026 snapshot: `pipeline` and default `split` outputs are byte-identical.

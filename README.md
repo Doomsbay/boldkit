@@ -77,6 +77,18 @@ Use `boldkit split` to run QC, open/closed-world partitioning, taxdump pruning, 
 
 See wiki [Usage](https://github.com/Doomsbay/boldkit/wiki/Usage) for full split flags, output layout, and workflow variants.
 
+## Stable split outputs
+Each `split` run produces the following artifacts; downstream tools can rely on these names and semantics:
+
+- `qc/<marker>.fasta` — the QC-filtered input (with `-run-qc`, the default). The bucket FASTAs below are carved from this file; records appear verbatim and in input order.
+- Bucket FASTAs — one per partition, holding every input record in exactly one file: `seen_train.fasta`, `seen_val.fasta`, `seen_test.fasta`, `test_unseen.fasta`, `val_unseen.fasta`, `keys_unseen.fasta`, `other_heldout.fasta`, and `pretrain.fasta` (records without a usable species label, placeholder-parked records, and barcode groups shared across species).
+- `taxdump_pruned/` — `nodes.dmp`, `names.dmp`, `taxid.map` pruned to the `seen_train` lineages.
+- `formatted/<classifier>/` — one directory per selected classifier, all carrying the same record-ID set: `blast` (`blast.fasta`, `blast_seqid2taxid.map`), `kraken2` (`kraken2.fasta`), `sintax` (`sintax.fasta`), `rdp` (`rdp_train_seqs.fasta`, `rdp_taxonomy.txt`), `idtaxa` (`idtaxa_seqs.fasta`, `idtaxa_lineage.tsv`), `protax` (`protax_seqs.fasta`, `protax_seqid2tax.tsv`, `protax_refs.csv`). Sequences are rendered per tool: cleaned (gaps removed, terminal N trimmed) everywhere except PROTAX, which keeps the framed form (terminal N, internal gaps preserved).
+- `species_partitions.tsv` — one sorted row per species with per-bucket record counts, total records and distinct barcode groups; the bucket columns sum exactly to the record counts in `split_report.json`.
+- `split_report.json` — `input`, `out_dir`, `classifiers`, `placeholder_policy`, `pruned_taxids`, the effective `strategy`, and per-bucket `stats`.
+
+Bucket FASTAs keep the QC output bytes; per-tool sequence rendering happens only under `formatted/`.
+
 ## Output graph
 ```
 BOLD_Public.*.tsv
