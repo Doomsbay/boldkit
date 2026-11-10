@@ -118,7 +118,7 @@ func detectSequenceLabelConflicts(input string, labels map[string]string, invali
 		if !ok {
 			return nil
 		}
-		_, _, reason := filter.Accept(rec.ID, rec.Seq)
+		clean, _, reason := filter.Accept(rec.ID, rec.Seq)
 		if skipDuplicateIDs {
 			if _, seen := seenAccepted[rec.ID]; seen {
 				return nil
@@ -127,7 +127,7 @@ func detectSequenceLabelConflicts(input string, labels map[string]string, invali
 				seenAccepted[rec.ID] = struct{}{}
 			}
 		}
-		key = util.CleanForSimilarity(key[:0], rec.Seq)
+		key = util.CleanForSimilarity(key[:0], clean)
 		if len(key) == 0 {
 			return nil
 		}

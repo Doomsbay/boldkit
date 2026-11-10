@@ -915,6 +915,46 @@ func TestSplitSpeciesPartitionsTable(t *testing.T) {
 	}
 }
 
+func TestSplitConflictCheckUnifiesGapVariantsUnderKeep(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nNN-ACGT\n>P2\nNNA-CGT-\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{"P1": "Alpha", "P2": "Beta"}
+	filter, err := qc.NewRecordFilter(qc.Config{GapPolicy: qc.GapPolicyKeep})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := detectSequenceLabelConflicts(input, labels, nil, filter, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflicts.groups != 1 || conflicts.records != 2 {
+		t.Fatalf("gap-placement variants of one barcode must conflict as a single group under keep: %+v", conflicts)
+	}
+}
+
+func TestSplitConflictKeyUsesPolicyCleanedEvidence(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.fasta")
+	if err := os.WriteFile(input, []byte(">P1\nACGT\n>P2\nACNNGT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{"P1": "Alpha", "P2": "Beta"}
+	filter, err := qc.NewRecordFilter(qc.Config{GapPolicy: qc.GapPolicyDrop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := detectSequenceLabelConflicts(input, labels, nil, filter, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflicts.groups != 1 {
+		t.Fatalf("under drop the conflict key is the policy-cleaned evidence (v0.8.1 semantics): %+v", conflicts)
+	}
+}
+
 func TestLoadProcessLabelMapTrimsSpeciesLabels(t *testing.T) {
 	dir := t.TempDir()
 	taxonkit := filepath.Join(dir, "taxonkit_input.tsv")
