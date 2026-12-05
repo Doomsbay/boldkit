@@ -292,3 +292,32 @@ func TestBuildTaxonkitProcessIDFallbackByProtocol(t *testing.T) {
 		t.Fatalf("expected empty species in bioscan mode when BIN is missing, got:\n%s", string(dataBioscan))
 	}
 }
+
+func TestBuildTaxonkitTreatsNullTokenIDsAsMissing(t *testing.T) {
+	tmp := t.TempDir()
+	input := filepath.Join(tmp, "input.tsv")
+	output := filepath.Join(tmp, "output.tsv")
+	content := strings.Join([]string{
+		"processid\tbin_uri\tkingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies",
+		"P1\tNone\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\t",
+		"None\tBOLD:AAA0001\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis lupus",
+		"P2\tBOLD:AAA0002\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\t",
+	}, "\n") + "\n"
+	if err := os.WriteFile(input, []byte(content), 0o644); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+
+	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{}.Normalized()); err != nil {
+		t.Fatalf("BuildTaxonkit: %v", err)
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "kingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies\tprocessid\n" +
+		"Animalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp. P1\tP1\n" +
+		"Animalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp. BOLD:AAA0002\tP2\n"
+	if string(data) != want {
+		t.Fatalf("output:\n%s\nwant:\n%s", data, want)
+	}
+}

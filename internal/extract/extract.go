@@ -48,6 +48,7 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 
 	var rowCount int
 	var placeholderCount int
+	var missingProcessID int
 	var (
 		idxProcess   = -1
 		idxBin       = -1
@@ -86,9 +87,14 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 		rowCount++
 		fields := row.Fields
 
+		processID := util.Normalize(util.Field(fields, idxProcess))
+		if len(processID) == 0 {
+			missingProcessID++
+			return nil
+		}
 		record := TaxonRecord{
-			ProcessID: string(util.Field(fields, idxProcess)),
-			BinURI:    string(util.Field(fields, idxBin)),
+			ProcessID: string(processID),
+			BinURI:    string(util.Normalize(util.Field(fields, idxBin))),
 			Kingdom:   string(util.Normalize(util.Field(fields, idxKingdom))),
 			Phylum:    string(util.Normalize(util.Field(fields, idxPhylum))),
 			Class:     string(util.Normalize(util.Field(fields, idxClass))),
@@ -163,6 +169,9 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 	committed = true
 	if err := curator.Publish(); err != nil {
 		return 0, fmt.Errorf("publish curation profile: %w", err)
+	}
+	if missingProcessID > 0 {
+		util.Logf("extract: %d records without a processid skipped", missingProcessID)
 	}
 	if placeholderCount > 0 {
 		util.Logf("extract: %d placeholder-species records handled by policy %s", placeholderCount, curationCfg.PlaceholderPolicy)
