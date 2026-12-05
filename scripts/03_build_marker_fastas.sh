@@ -82,7 +82,7 @@ NR==1{
   gsub(/[^A-Za-z0-9._-]+/,"_",m);
 
   seq=$(nuc);
-  gsub(/[^ACGTacgt]/,"",seq);
+  gsub(/[ \t\r\n]/,"",seq);
   if(length(seq)<1) next;
 
   out=OUTDIR "/" m ".fasta";
