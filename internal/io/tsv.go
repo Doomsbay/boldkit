@@ -2,6 +2,7 @@ package io
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -217,6 +218,12 @@ func readBatches(ctx context.Context, r *bufio.Reader, opts Options, pool *sync.
 	var seq int64
 	var lineNum int64
 
+	if head, _ := r.Peek(len(utf8BOM)); bytes.Equal(head, utf8BOM) {
+		if _, err := r.Discard(len(utf8BOM)); err != nil {
+			return err
+		}
+	}
+
 	for {
 		if ctx.Err() != nil {
 			return context.Canceled
@@ -250,14 +257,14 @@ func readBatches(ctx context.Context, r *bufio.Reader, opts Options, pool *sync.
 		start := 0
 		for i, b := range data {
 			if b == '\n' {
-				line := data[start:i]
-				if opts.AllowCRLF && len(line) > 0 && line[len(line)-1] == '\r' {
-					line = line[:len(line)-1]
-				}
+				line := trimLineEnd(data[start:i], opts.AllowCRLF)
 				lineNum++
+				start = i + 1
+				if len(line) == 0 {
+					continue
+				}
 				lines = append(lines, line)
 				lineNums = append(lineNums, lineNum)
-				start = i + 1
 			}
 		}
 
@@ -314,6 +321,7 @@ func readBatches(ctx context.Context, r *bufio.Reader, opts Options, pool *sync.
 		}
 	}
 
+	tail = trimLineEnd(tail, opts.AllowCRLF)
 	if len(tail) > 0 {
 		slot := pool.Get().(*pooledBuf)
 		buf := slot.buf
@@ -343,6 +351,15 @@ func readBatches(ctx context.Context, r *bufio.Reader, opts Options, pool *sync.
 	}
 
 	return nil
+}
+
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+func trimLineEnd(line []byte, allowCRLF bool) []byte {
+	if allowCRLF && len(line) > 0 && line[len(line)-1] == '\r' {
+		return line[:len(line)-1]
+	}
+	return line
 }
 
 func workerLoop(opts Options, batches <-chan *lineBatch, results chan<- parseResult) {
