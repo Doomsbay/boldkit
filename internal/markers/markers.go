@@ -84,6 +84,8 @@ func BuildMarkerFastas(inputPath, outDir string, gzipOut bool, reportEvery, tota
 
 	writers := make(map[string]*Writer)
 	counts := make(map[string]int)
+	fileNames := make(map[string]string)
+	fileByFoldedName := make(map[string]string)
 	committed := false
 	defer func() {
 		if !committed {
@@ -144,7 +146,7 @@ func BuildMarkerFastas(inputPath, outDir string, gzipOut bool, reportEvery, tota
 			return fmt.Errorf("line %d: expected at least %d fields", row.Line, util.MaxIndex(idxProcess, idxMarker, idxNuc)+1)
 		}
 
-		markerVal := util.Normalize(fields[idxMarker])
+		markerVal := util.Normalize(bytes.TrimSpace(fields[idxMarker]))
 		if len(markerVal) == 0 {
 			markerVal = []byte("UNKNOWN")
 		}
@@ -168,8 +170,20 @@ func BuildMarkerFastas(inputPath, outDir string, gzipOut bool, reportEvery, tota
 		*markerScratchPtr = markerScratch[:0]
 		markerBufPool.Put(markerScratchPtr)
 
+		fileName, ok := fileNames[sanitizedMarker]
+		if !ok {
+			folded := strings.ToUpper(sanitizedMarker)
+			if fileName, ok = fileByFoldedName[folded]; ok {
+				util.Logf("markers: marker_code %q differs from %q only by case; writing it to the same file", markerVal, fileName)
+			} else {
+				fileName = sanitizedMarker
+				fileByFoldedName[folded] = fileName
+			}
+			fileNames[sanitizedMarker] = fileName
+		}
+
 		pid := fields[idxProcess]
-		w, err := getWriter(outDir, sanitizedMarker, gzipOut, gzipWorkers, writers)
+		w, err := getWriter(outDir, fileName, gzipOut, gzipWorkers, writers)
 		if err != nil {
 			*seqBufPtr = seq[:0]
 			seqPool.Put(seqBufPtr)

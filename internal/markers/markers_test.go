@@ -542,3 +542,33 @@ func entryNames(entries []os.DirEntry) []string {
 	}
 	return names
 }
+
+func TestBuildMergesCaseAndWhitespaceVariantsIntoFirstSpelling(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.tsv")
+	outDir := filepath.Join(dir, "markers")
+	content := "processid\tmarker_code\tnuc\n" +
+		"P1\tmatK\tACGT\n" +
+		"P2\tCOI-5P\tTTTT\n" +
+		"P3\tMATK\tGGGG\n" +
+		"P4\t matK \tCCCC\n"
+	if err := os.WriteFile(input, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := BuildMarkerFastas(input, outDir, false, 0, -1, 2, nil); err != nil {
+		t.Fatalf("BuildMarkerFastas: %v", err)
+	}
+	assertMarkerFasta(t, outDir, "matK", false, ">P1\nACGT\n>P3\nGGGG\n>P4\nCCCC\n")
+	assertMarkerFasta(t, outDir, "COI-5P", false, ">P2\nTTTT\n")
+	entries, err := os.ReadDir(outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 2 {
+		t.Fatalf("want one file per marker regardless of case or whitespace, got %v", names)
+	}
+}
