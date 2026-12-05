@@ -32,6 +32,7 @@ func runPipeline(args []string) {
 	extractCurateReport := fs.String("extract-curate-report", "", "Optional extraction curation JSON report path")
 	extractCurateAudit := fs.String("extract-curate-audit", "", "Optional extraction curation audit TSV path")
 	extractPlaceholder := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling in extract: keep labels verbatim, empty the species and keep the genus (genus), or drop the records (exclude)")
+	extractProcessIDFallback := fs.Bool("processid-fallback", false, "In extract: fill an empty species with Genus sp. <processid> when the record has no BIN; off by default because a processid name is a single-record pseudo-species (ignored with a curation protocol)")
 	if err := fs.Parse(args); err != nil {
 		fatalf("parse args failed: %v", err)
 	}
@@ -40,6 +41,7 @@ func runPipeline(args []string) {
 		ReportPath:        *extractCurateReport,
 		AuditPath:         *extractCurateAudit,
 		PlaceholderPolicy: *extractPlaceholder,
+		ProcessIDFallback: *extractProcessIDFallback,
 	}.Normalized()
 	if err := extractCfg.Validate(); err != nil {
 		fatalf("invalid extraction curation config: %v", err)

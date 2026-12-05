@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,43 +254,39 @@ func TestBuildTaxonkitPlaceholderPolicy(t *testing.T) {
 	}
 }
 
-func TestBuildTaxonkitProcessIDFallbackByProtocol(t *testing.T) {
+func TestBuildTaxonkitProcessIDFallback(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
-	outputNone := filepath.Join(tmp, "out_none.tsv")
-	outputBioscan := filepath.Join(tmp, "out_bioscan.tsv")
-
 	content := strings.Join([]string{
 		"processid\tbin_uri\tkingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies",
 		"P1\t\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\t",
+		"P2\tBOLD:AAA0002\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\t",
 	}, "\n") + "\n"
 	if err := os.WriteFile(input, []byte(content), 0o644); err != nil {
 		t.Fatalf("write input: %v", err)
 	}
 
-	if _, err := BuildTaxonkit(input, outputNone, 0, -1, CurationConfig{Protocol: ProtocolNone}.Normalized()); err != nil {
-		t.Fatalf("BuildTaxonkit none failed: %v", err)
+	cases := []struct {
+		name   string
+		cfg    CurationConfig
+		wantP1 string
+	}{
+		{"default leaves no-BIN record at genus", CurationConfig{}, "\tCanis\t\tP1\n"},
+		{"opt-in processid filler", CurationConfig{ProcessIDFallback: true}, "\tCanis\tCanis sp. P1\tP1\n"},
+		{"bioscan-5m ignores the filler", CurationConfig{Protocol: ProtocolBioscan5M, ProcessIDFallback: true}, "\tCanis\t\tP1\n"},
 	}
-	dataNone, err := os.ReadFile(outputNone)
-	if err != nil {
-		t.Fatalf("read none output: %v", err)
-	}
-	if !strings.Contains(string(dataNone), "Canis sp. P1\tP1\n") {
-		t.Fatalf("expected PROCESSID fallback in none mode, got:\n%s", string(dataNone))
-	}
-
-	if _, err := BuildTaxonkit(input, outputBioscan, 0, -1, CurationConfig{Protocol: ProtocolBioscan5M}.Normalized()); err != nil {
-		t.Fatalf("BuildTaxonkit bioscan failed: %v", err)
-	}
-	dataBioscan, err := os.ReadFile(outputBioscan)
-	if err != nil {
-		t.Fatalf("read bioscan output: %v", err)
-	}
-	if strings.Contains(string(dataBioscan), "Canis sp. P1\tP1\n") {
-		t.Fatalf("did not expect PROCESSID fallback in bioscan mode, got:\n%s", string(dataBioscan))
-	}
-	if !strings.Contains(string(dataBioscan), "\tCanis\t\tP1\n") {
-		t.Fatalf("expected empty species in bioscan mode when BIN is missing, got:\n%s", string(dataBioscan))
+	for i, tc := range cases {
+		output := filepath.Join(tmp, fmt.Sprintf("out%d.tsv", i))
+		if _, err := BuildTaxonkit(input, output, 0, -1, tc.cfg.Normalized()); err != nil {
+			t.Fatalf("%s: BuildTaxonkit: %v", tc.name, err)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), tc.wantP1) || !strings.Contains(string(data), "\tCanis\tCanis sp. BOLD:AAA0002\tP2\n") {
+			t.Errorf("%s: want P1 %q and P2 BIN-labelled, got:\n%s", tc.name, tc.wantP1, data)
+		}
 	}
 }
 
@@ -315,7 +312,7 @@ func TestBuildTaxonkitTreatsNullTokenIDsAsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "kingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies\tprocessid\n" +
-		"Animalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp. P1\tP1\n" +
+		"Animalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\t\tP1\n" +
 		"Animalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp. BOLD:AAA0002\tP2\n"
 	if string(data) != want {
 		t.Fatalf("output:\n%s\nwant:\n%s", data, want)

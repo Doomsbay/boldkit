@@ -116,7 +116,7 @@ The Go `package` command and `pipeline -package` check release output paths befo
 ## How taxonomy is constructed
 Ranks: `kingdom -> phylum -> class -> order -> family -> subfamily -> tribe -> genus -> species`
 - Missing intermediate ranks are skipped.
-- If genus exists but species is missing, species is filled as `Genus sp. BIN` (or `Genus sp. PROCESSID`).
+- If genus exists but species is missing, species is filled as `Genus sp. BIN`; without a BIN the record stays at genus (`-processid-fallback` restores the older `Genus sp. PROCESSID` filler).
 - Optional extraction curation (`bioscan-5m`) is available; see wiki for rules and processing details.
 - Records without genus attach to the deepest available rank.
 - No artificial “Unidentified” taxa are created.

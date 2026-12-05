@@ -73,9 +73,8 @@ NR==1{
   genv=$(genus);
   specv=$(species);
 
-  if(genv!="" && specv==""){
-    suffix = (binv!="" ? binv : pidv);
-    specv = genv " sp. " suffix;
+  if(genv!="" && specv=="" && binv!=""){
+    specv = genv " sp. " binv;
   }
 
   print kingdomv,phylumv,classv,ordv,familyv,subfamilyv,tribev,genv,specv,pidv

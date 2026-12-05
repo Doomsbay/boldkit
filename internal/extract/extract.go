@@ -49,6 +49,7 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 	var rowCount int
 	var placeholderCount int
 	var missingProcessID int
+	var leftAtGenus int
 	var (
 		idxProcess   = -1
 		idxBin       = -1
@@ -135,7 +136,11 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 		if record.Genus != "" && record.Species == "" && curationCfg.PlaceholderPolicy == boldtaxonomy.PlaceholderPolicyKeep {
 			suffix := record.BinURI
 			if suffix == "" && !curationCfg.enabled() {
-				suffix = record.ProcessID
+				if curationCfg.ProcessIDFallback {
+					suffix = record.ProcessID
+				} else {
+					leftAtGenus++
+				}
 			}
 			if suffix != "" {
 				record.Species = record.Genus + " sp. " + suffix
@@ -172,6 +177,9 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 	}
 	if missingProcessID > 0 {
 		util.Logf("extract: %d records without a processid skipped", missingProcessID)
+	}
+	if leftAtGenus > 0 {
+		util.Logf("extract: %d records without species or BIN left at genus (no processid fallback)", leftAtGenus)
 	}
 	if placeholderCount > 0 {
 		util.Logf("extract: %d placeholder-species records handled by policy %s", placeholderCount, curationCfg.PlaceholderPolicy)

@@ -19,6 +19,7 @@ type CurationConfig struct {
 	ReportPath        string
 	AuditPath         string
 	PlaceholderPolicy string
+	ProcessIDFallback bool
 }
 
 func (c CurationConfig) Normalized() CurationConfig {

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Default extract output changes:** a record with a genus but neither a species nor a BIN now stays at genus instead of receiving the species `Genus sp. <processid>`. A process ID carries no biological meaning, so each such name was a single-record pseudo-species: on the 27-Mar-2026 snapshot they covered 180,529 records and 170,226 of 991,209 distinct species names (17%). The previous behaviour is available with the new `-processid-fallback` flag on `extract` and `pipeline`; BIN-based `Genus sp. <BIN>` names are unchanged, and bioscan-5m curation never used the processid. `scripts/01_extract_taxonomy_from_bold.sh` follows the new default. Libraries built with `-placeholder-policy genus` are unaffected (that policy never applied the filler).
+
 ### Fixed
 - `bioscan-5m` curation report rule counts now reconcile with the audit file: every counter equals the number of audit rows carrying that rule, and `rows_changed` equals the number of audit rows. Rules are counted only on records the curation changed, `open_or_empty_to_bin_provisional` counts only records that received a new provisional label, and a provisional label that could not be built is reported by its cause — `provisional_dropped_missing_bin` (no BIN) or the new `provisional_dropped_missing_genus` (BIN present, no genus). On the 27-Mar-2026 snapshot the two inflated counters fall from 14,875,622 to 3,054,339 and from 11,821,581 to 180,146 (plus 192 missing-genus drops). Curated taxonomy output is byte-identical; the audit's per-record values are unchanged and only its rules column drops tags that had no effect.
 - `scripts/03_build_marker_fastas.sh` no longer deletes gaps, N and IUPAC codes from sequences; like `boldkit markers` it only removes whitespace and uppercases, so both produce the same sequences and sequence filtering is left to QC. The Go `markers` command is unchanged.
