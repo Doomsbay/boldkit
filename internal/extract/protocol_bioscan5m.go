@@ -189,26 +189,32 @@ func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
 		}
 
 		species = bioscanProvisionalSpecies(genus, rec.BinURI)
-		ruleSet[ruleOpenToBinProvisional] = struct{}{}
+		if species != "" && species != rec.Species {
+			ruleSet[ruleOpenToBinProvisional] = struct{}{}
+		}
 	default:
 		species = bioscanProvisionalSpecies(genus, rec.BinURI)
-		ruleSet[ruleOpenToBinProvisional] = struct{}{}
+		if species != "" && species != rec.Species {
+			ruleSet[ruleOpenToBinProvisional] = struct{}{}
+		}
 	}
 
+	if species == "" && speciesInfo.Kind != bioscanSpeciesEmpty {
+		if rec.BinURI == "" {
+			ruleSet[ruleProvisionalDroppedNoBin] = struct{}{}
+		} else {
+			ruleSet[ruleProvisionalDroppedNoGenus] = struct{}{}
+		}
+	}
 	rec.Genus = genus
 	rec.Species = species
-	_, provisionalRule := ruleSet[ruleOpenToBinProvisional]
-	_, mismatchRule := ruleSet[ruleGenusSpeciesMismatchDemote]
-	if (provisionalRule || mismatchRule) && rec.Species == "" {
-		ruleSet[ruleProvisionalDroppedNoBin] = struct{}{}
-	}
 	changed := original.Genus != rec.Genus || original.Species != rec.Species || original.Subfamily != rec.Subfamily ||
 		original.Kingdom != rec.Kingdom || original.Phylum != rec.Phylum || original.Class != rec.Class ||
 		original.Order != rec.Order || original.Family != rec.Family || original.Tribe != rec.Tribe || original.BinURI != rec.BinURI
 	if changed {
 		c.stats.RowsChanged++
+		c.stats.addRules(ruleSet)
 	}
-	c.stats.addRules(ruleSet)
 	if err := c.writeAuditRow(original, *rec, ruleSet, changed); err != nil {
 		return err
 	}

@@ -25,6 +25,7 @@ const (
 	ruleGenusSpeciesMismatchDemote = "genus_species_mismatch_demote"
 	ruleOpenToBinProvisional       = "open_or_empty_to_bin_provisional"
 	ruleProvisionalDroppedNoBin    = "provisional_dropped_missing_bin"
+	ruleProvisionalDroppedNoGenus  = "provisional_dropped_missing_genus"
 )
 
 type bioscanCurationStats struct {
@@ -39,6 +40,7 @@ type bioscanCurationStats struct {
 	GenusSpeciesMismatchDemote int `json:"genus_species_mismatch_demote"`
 	OpenToBinProvisional       int `json:"open_or_empty_to_bin_provisional"`
 	ProvisionalDroppedNoBin    int `json:"provisional_dropped_missing_bin"`
+	ProvisionalDroppedNoGenus  int `json:"provisional_dropped_missing_genus"`
 }
 
 func (s *bioscanCurationStats) addRules(ruleSet map[string]struct{}) {
@@ -62,6 +64,8 @@ func (s *bioscanCurationStats) addRules(ruleSet map[string]struct{}) {
 			s.OpenToBinProvisional++
 		case ruleProvisionalDroppedNoBin:
 			s.ProvisionalDroppedNoBin++
+		case ruleProvisionalDroppedNoGenus:
+			s.ProvisionalDroppedNoGenus++
 		}
 	}
 }

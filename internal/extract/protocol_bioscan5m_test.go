@@ -117,7 +117,7 @@ func TestBioscanCurateDoesNotAdoptConflictedBinSpecies(t *testing.T) {
 	}
 }
 
-func TestBioscanReportAndAuditOutputs(t *testing.T) {
+func TestBioscanReportCountsReconcileWithAudit(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
@@ -128,6 +128,11 @@ func TestBioscanReportAndAuditOutputs(t *testing.T) {
 		"processid\tbin_uri\tkingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies",
 		"P1\tBOLD:BIN4\tAnimalia\tChordata\tMammalia\tPrimates\tHominidae\t\t\tHomo\tHomo sapiens",
 		"P2\tBOLD:BIN4\tAnimalia\tChordata\tMammalia\tPrimates\tHominidae\tNone\t\tHomo\tsp.",
+		"P3\tBOLD:BIN5\tAnimalia\tChordata\tMammalia\tPrimates\tHominidae\t\t\t\t",
+		"P4\tBOLD:BIN6\tAnimalia\tChordata\tMammalia\tPrimates\tHominidae\t\t\t\tsp.",
+		"P5\t\tAnimalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp.",
+		"P6\tBOLD:BIN9\tAnimalia\tChordata\tMammalia\tPrimates\tHominidae\t\t\tPan\tPan sp. BOLD:BIN9",
+		"P7\tBOLD:BIN9\tAnimalia\tChordata\tMammalia\tPrimates\tHominidae\t\t\tPan\t",
 	}, "\n") + "\n"
 	if err := os.WriteFile(input, []byte(content), 0o644); err != nil {
 		t.Fatalf("write input: %v", err)
@@ -146,30 +151,62 @@ func TestBioscanReportAndAuditOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read report: %v", err)
 	}
-	var parsed bioscanCurationReport
+	var parsed struct {
+		Stats map[string]int `json:"stats"`
+	}
 	if err := json.Unmarshal(reportBytes, &parsed); err != nil {
 		t.Fatalf("unmarshal report: %v", err)
-	}
-	if parsed.Protocol != ProtocolBioscan5M {
-		t.Fatalf("report protocol=%q want %q", parsed.Protocol, ProtocolBioscan5M)
-	}
-	if parsed.Stats.RowsTotal != 2 {
-		t.Fatalf("report rows_total=%d want 2", parsed.Stats.RowsTotal)
-	}
-	if parsed.BinSummary.Observed != 1 {
-		t.Fatalf("report bin observed=%d want 1", parsed.BinSummary.Observed)
 	}
 
 	auditBytes, err := os.ReadFile(audit)
 	if err != nil {
 		t.Fatalf("read audit: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(auditBytes)), "\n")
-	if len(lines) < 2 {
-		t.Fatalf("expected audit with header and at least one changed row, got:\n%s", string(auditBytes))
+	auditRules := make(map[string]int)
+	auditRows := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(auditBytes)), "\n")[1:] {
+		auditRows++
+		cols := strings.Split(line, "\t")
+		for _, rule := range strings.Split(cols[len(cols)-1], ",") {
+			auditRules[rule]++
+		}
 	}
-	if !strings.Contains(string(auditBytes), "P2\tBOLD:BIN4") {
-		t.Fatalf("expected P2 change in audit, got:\n%s", string(auditBytes))
+
+	if parsed.Stats["rows_total"] != 7 {
+		t.Fatalf("rows_total=%d want 7", parsed.Stats["rows_total"])
+	}
+	if parsed.Stats["rows_changed"] != auditRows {
+		t.Fatalf("rows_changed=%d but audit has %d rows:\n%s", parsed.Stats["rows_changed"], auditRows, auditBytes)
+	}
+	for name, count := range parsed.Stats {
+		if name == "rows_total" || name == "rows_changed" {
+			continue
+		}
+		if count != auditRules[name] {
+			t.Errorf("report %s=%d but audit lists it on %d rows", name, count, auditRules[name])
+		}
+	}
+	for rule := range auditRules {
+		if _, ok := parsed.Stats[rule]; !ok {
+			t.Errorf("audit rule %q missing from report", rule)
+		}
+	}
+
+	want := map[string]int{
+		"bin_canonical_species_adopt":       1,
+		"provisional_dropped_missing_genus": 1,
+		"provisional_dropped_missing_bin":   1,
+		"open_or_empty_to_bin_provisional":  1,
+	}
+	for name, n := range want {
+		if parsed.Stats[name] != n {
+			t.Errorf("%s=%d want %d", name, parsed.Stats[name], n)
+		}
+	}
+	for _, id := range []string{"P1\t", "P3\t", "P6\t"} {
+		if strings.Contains(string(auditBytes), "\n"+id) {
+			t.Errorf("unchanged record %s listed in audit:\n%s", strings.TrimSpace(id), auditBytes)
+		}
 	}
 }
 
