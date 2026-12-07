@@ -27,67 +27,66 @@ func parseParquet(path string, opts Options, onRow func(Row) error) error {
 	}
 	defer func() { _ = pf.Close() }()
 
-	schema := pf.MetaData().Schema
-	numCols := schema.NumColumns()
-
-	header := make([][]byte, numCols)
-	for i := 0; i < numCols; i++ {
-		header[i] = []byte(schema.Column(i).Name())
+	fr, err := pqarrow.NewFileReader(pf, pqarrow.ArrowReadProperties{}, mem)
+	if err != nil {
+		return fmt.Errorf("create arrow file reader: %w", err)
+	}
+	arrowSchema, err := fr.Schema()
+	if err != nil {
+		return fmt.Errorf("read arrow schema: %w", err)
+	}
+	fields := arrowSchema.Fields()
+	header := make([][]byte, len(fields))
+	for i, field := range fields {
+		header[i] = []byte(field.Name)
 	}
 	if err := onRow(Row{Line: 0, Fields: header}); err != nil {
 		return err
 	}
 
-	fr, err := pqarrow.NewFileReader(pf, pqarrow.ArrowReadProperties{}, mem)
-	if err != nil {
-		return fmt.Errorf("create arrow file reader: %w", err)
+	leaves := make([]int, pf.MetaData().Schema.NumColumns())
+	for i := range leaves {
+		leaves[i] = i
 	}
 
 	ctx := context.Background()
-	colIndices := make([]int, numCols)
-	for i := range colIndices {
-		colIndices[i] = i
-	}
-
 	lineNum := int64(0)
 	for rgIdx := 0; rgIdx < pf.NumRowGroups(); rgIdx++ {
-		tbl, err := fr.ReadRowGroups(ctx, colIndices, []int{rgIdx})
+		tbl, err := fr.ReadRowGroups(ctx, leaves, []int{rgIdx})
 		if err != nil {
 			return fmt.Errorf("read row group %d: %w", rgIdx, err)
 		}
-
-		nRows := int(tbl.NumRows())
-		nCols := int(tbl.NumCols())
-		cols := make([]arrow.Array, nCols)
-		for c := 0; c < nCols; c++ {
-			chunks := tbl.Column(c).Data()
-			if chunks.Len() > 0 {
-				cols[c] = chunks.Chunk(0)
-			}
-		}
-
-		for r := 0; r < nRows; r++ {
-			lineNum++
-			fields := make([][]byte, numCols)
-			for c := 0; c < nCols; c++ {
-				if cols[c] != nil {
-					fields[c] = columnStringValue(cols[c], r)
-				}
-			}
-			if opts.Progress != nil {
-				if !opts.SkipProgressFirstRow || lineNum != 1 {
-					opts.Progress.Increment()
-				}
-			}
-			if err := onRow(Row{Line: lineNum, Fields: fields}); err != nil {
-				tbl.Release()
-				return err
-			}
-		}
+		err = emitTableRows(tbl, len(header), opts, &lineNum, onRow)
 		tbl.Release()
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+func emitTableRows(tbl arrow.Table, numCols int, opts Options, lineNum *int64, onRow func(Row) error) error {
+	tr := array.NewTableReader(tbl, 0)
+	defer tr.Release()
+	for tr.Next() {
+		rec := tr.Record()
+		cols := rec.Columns()
+		for r := 0; r < int(rec.NumRows()); r++ {
+			*lineNum++
+			fields := make([][]byte, numCols)
+			for c := 0; c < len(cols) && c < numCols; c++ {
+				fields[c] = columnStringValue(cols[c], r)
+			}
+			if opts.Progress != nil {
+				opts.Progress.Increment()
+			}
+			if err := onRow(Row{Line: *lineNum, Fields: fields}); err != nil {
+				return err
+			}
+		}
+	}
+	return tr.Err()
 }
 
 func columnStringValue(col arrow.Array, row int) []byte {
