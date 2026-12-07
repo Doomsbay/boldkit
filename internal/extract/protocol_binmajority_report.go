@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	bioscanRulesetVersion = "bioscan-5m.v1"
+	binMajorityRulesetVersion = "bin-majority.v1"
 
 	rulePlaceholderNormalize       = "placeholder_normalize"
 	ruleSubfamilyFill              = "subfamily_fill_from_family_tribe"
@@ -28,7 +28,7 @@ const (
 	ruleProvisionalDroppedNoGenus  = "provisional_dropped_missing_genus"
 )
 
-type bioscanCurationStats struct {
+type binMajorityCurationStats struct {
 	RowsTotal                  int `json:"rows_total"`
 	RowsChanged                int `json:"rows_changed"`
 	PlaceholderNormalize       int `json:"placeholder_normalize"`
@@ -43,7 +43,7 @@ type bioscanCurationStats struct {
 	ProvisionalDroppedNoGenus  int `json:"provisional_dropped_missing_genus"`
 }
 
-func (s *bioscanCurationStats) addRules(ruleSet map[string]struct{}) {
+func (s *binMajorityCurationStats) addRules(ruleSet map[string]struct{}) {
 	for rule := range ruleSet {
 		switch rule {
 		case rulePlaceholderNormalize:
@@ -70,22 +70,22 @@ func (s *bioscanCurationStats) addRules(ruleSet map[string]struct{}) {
 	}
 }
 
-type bioscanCurationBinSummary struct {
+type binMajorityCurationBinSummary struct {
 	Observed   int `json:"observed"`
 	Canonical  int `json:"canonical"`
 	Conflicted int `json:"conflicted"`
 }
 
-type bioscanCurationReport struct {
-	Protocol       string                    `json:"protocol"`
-	RulesetVersion string                    `json:"ruleset_version"`
-	InputPath      string                    `json:"input_path"`
-	AuditPath      string                    `json:"audit_path,omitempty"`
-	BinSummary     bioscanCurationBinSummary `json:"bin_summary"`
-	Stats          bioscanCurationStats      `json:"stats"`
+type binMajorityCurationReport struct {
+	Protocol       string                        `json:"protocol"`
+	RulesetVersion string                        `json:"ruleset_version"`
+	InputPath      string                        `json:"input_path"`
+	AuditPath      string                        `json:"audit_path,omitempty"`
+	BinSummary     binMajorityCurationBinSummary `json:"bin_summary"`
+	Stats          binMajorityCurationStats      `json:"stats"`
 }
 
-func (c *Bioscan5MCurator) openAudit() error {
+func (c *BINMajorityCurator) openAudit() error {
 	if c.cfg.AuditPath == "" {
 		return nil
 	}
@@ -104,7 +104,7 @@ func (c *Bioscan5MCurator) openAudit() error {
 	return nil
 }
 
-func (c *Bioscan5MCurator) finalizeAudit() error {
+func (c *BINMajorityCurator) finalizeAudit() error {
 	if c.auditWriter == nil {
 		return nil
 	}
@@ -117,7 +117,7 @@ func (c *Bioscan5MCurator) finalizeAudit() error {
 	return nil
 }
 
-func (c *Bioscan5MCurator) Publish() error {
+func (c *BINMajorityCurator) Publish() error {
 	if c.audit != nil {
 		if err := c.audit.Commit(); err != nil {
 			c.audit = nil
@@ -132,12 +132,12 @@ func (c *Bioscan5MCurator) Publish() error {
 			return err
 		}
 		c.report = nil
-		util.Logf("extract (%s): report -> %s", ProtocolBioscan5M, c.cfg.ReportPath)
+		util.Logf("extract (%s): report -> %s", ProtocolBINMajority, c.cfg.ReportPath)
 	}
 	return nil
 }
 
-func (c *Bioscan5MCurator) Discard() {
+func (c *BINMajorityCurator) Discard() {
 	if c.auditWriter != nil {
 		c.auditWriter = nil
 	}
@@ -151,7 +151,7 @@ func (c *Bioscan5MCurator) Discard() {
 	}
 }
 
-func (c *Bioscan5MCurator) writeAuditRow(before, after TaxonRecord, ruleSet map[string]struct{}, changed bool) error {
+func (c *BINMajorityCurator) writeAuditRow(before, after TaxonRecord, ruleSet map[string]struct{}, changed bool) error {
 	if c.auditWriter == nil || !changed {
 		return nil
 	}
@@ -173,7 +173,7 @@ func (c *Bioscan5MCurator) writeAuditRow(before, after TaxonRecord, ruleSet map[
 	return nil
 }
 
-func (c *Bioscan5MCurator) writeReport() error {
+func (c *BINMajorityCurator) writeReport() error {
 	if c.cfg.ReportPath == "" {
 		return nil
 	}
@@ -185,12 +185,12 @@ func (c *Bioscan5MCurator) writeReport() error {
 		return fmt.Errorf("create report file: %w", err)
 	}
 
-	reportData := bioscanCurationReport{
-		Protocol:       ProtocolBioscan5M,
-		RulesetVersion: bioscanRulesetVersion,
+	reportData := binMajorityCurationReport{
+		Protocol:       ProtocolBINMajority,
+		RulesetVersion: binMajorityRulesetVersion,
 		InputPath:      c.inputPath,
 		AuditPath:      c.cfg.AuditPath,
-		BinSummary: bioscanCurationBinSummary{
+		BinSummary: binMajorityCurationBinSummary{
 			Observed:   c.binsObserved,
 			Canonical:  c.binsCanonical,
 			Conflicted: c.binsConflicted,

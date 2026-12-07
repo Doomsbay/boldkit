@@ -2,7 +2,7 @@ package extract
 
 import "testing"
 
-func TestBioscanNormalizeLabel(t *testing.T) {
+func TestBINMajorityNormalizeLabel(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -17,51 +17,51 @@ func TestBioscanNormalizeLabel(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := bioscanNormalizeLabel(tc.input)
+			got := binMajorityNormalizeLabel(tc.input)
 			if got != tc.want {
-				t.Fatalf("bioscanNormalizeLabel(%q)=%q want %q", tc.input, got, tc.want)
+				t.Fatalf("binMajorityNormalizeLabel(%q)=%q want %q", tc.input, got, tc.want)
 			}
 		})
 	}
 }
 
-func TestBioscanParseSpecies(t *testing.T) {
+func TestBINMajorityParseSpecies(t *testing.T) {
 	tests := []struct {
 		name    string
 		species string
-		kind    bioscanSpeciesKind
+		kind    binMajoritySpeciesKind
 		want    string
 	}{
-		{name: "resolved binomial", species: "Homo sapiens", kind: bioscanSpeciesResolved, want: "Homo sapiens"},
-		{name: "resolved binomial mixed case epithet", species: "Homo Sapiens", kind: bioscanSpeciesResolved, want: "Homo sapiens"},
-		{name: "open nomenclature sp", species: "Homo sp. BOLD:AAA0001", kind: bioscanSpeciesOpen, want: ""},
-		{name: "open nomenclature cf", species: "Homo cf. sapiens", kind: bioscanSpeciesOpen, want: ""},
-		{name: "placeholder", species: "None", kind: bioscanSpeciesEmpty, want: ""},
+		{name: "resolved binomial", species: "Homo sapiens", kind: binMajoritySpeciesResolved, want: "Homo sapiens"},
+		{name: "resolved binomial mixed case epithet", species: "Homo Sapiens", kind: binMajoritySpeciesResolved, want: "Homo sapiens"},
+		{name: "open nomenclature sp", species: "Homo sp. BOLD:AAA0001", kind: binMajoritySpeciesOpen, want: ""},
+		{name: "open nomenclature cf", species: "Homo cf. sapiens", kind: binMajoritySpeciesOpen, want: ""},
+		{name: "placeholder", species: "None", kind: binMajoritySpeciesEmpty, want: ""},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			info := bioscanParseSpecies(tc.species)
+			info := binMajorityParseSpecies(tc.species)
 			if info.Kind != tc.kind {
-				t.Fatalf("bioscanParseSpecies(%q).Kind=%s want %s", tc.species, info.Kind, tc.kind)
+				t.Fatalf("binMajorityParseSpecies(%q).Kind=%s want %s", tc.species, info.Kind, tc.kind)
 			}
 			if info.Canonical != tc.want {
-				t.Fatalf("bioscanParseSpecies(%q).Canonical=%q want %q", tc.species, info.Canonical, tc.want)
+				t.Fatalf("binMajorityParseSpecies(%q).Canonical=%q want %q", tc.species, info.Canonical, tc.want)
 			}
 		})
 	}
 }
 
-func TestBioscanProvisionalSpeciesNoProcessIDFallback(t *testing.T) {
-	if got := bioscanProvisionalSpecies("Canis", "BOLD:AAA1111"); got != "Canis sp. BOLD:AAA1111" {
-		t.Fatalf("bioscanProvisionalSpecies()=%q want %q", got, "Canis sp. BOLD:AAA1111")
+func TestBINMajorityProvisionalSpeciesNoProcessIDFallback(t *testing.T) {
+	if got := binMajorityProvisionalSpecies("Canis", "BOLD:AAA1111"); got != "Canis sp. BOLD:AAA1111" {
+		t.Fatalf("binMajorityProvisionalSpecies()=%q want %q", got, "Canis sp. BOLD:AAA1111")
 	}
-	if got := bioscanProvisionalSpecies("Canis", ""); got != "" {
-		t.Fatalf("bioscanProvisionalSpecies()=%q want empty", got)
+	if got := binMajorityProvisionalSpecies("Canis", ""); got != "" {
+		t.Fatalf("binMajorityProvisionalSpecies()=%q want empty", got)
 	}
 }
 
-func TestBioscanInferGenus(t *testing.T) {
+func TestBINMajorityInferGenus(t *testing.T) {
 	tests := []struct {
 		species string
 		want    string
@@ -72,15 +72,15 @@ func TestBioscanInferGenus(t *testing.T) {
 		{species: "", want: ""},
 	}
 	for _, tc := range tests {
-		got := bioscanInferGenus(tc.species)
+		got := binMajorityInferGenus(tc.species)
 		if got != tc.want {
-			t.Fatalf("bioscanInferGenus(%q)=%q want %q", tc.species, got, tc.want)
+			t.Fatalf("binMajorityInferGenus(%q)=%q want %q", tc.species, got, tc.want)
 		}
 	}
 }
 
-func TestBioscanBinSpeciesResolverCanonical(t *testing.T) {
-	resolver := newBioscanBinSpeciesResolver()
+func TestBINMajorityBinSpeciesResolverCanonical(t *testing.T) {
+	resolver := newBinMajorityBinSpeciesResolver()
 
 	resolver.Observe("BOLD:AAA1111", "Homo", "Homo sapiens")
 	resolver.Observe("BOLD:AAA1111", "Homo", "Homo sapiens")
@@ -95,8 +95,8 @@ func TestBioscanBinSpeciesResolverCanonical(t *testing.T) {
 	}
 }
 
-func TestBioscanBinSpeciesResolverConflictOnTie(t *testing.T) {
-	resolver := newBioscanBinSpeciesResolver()
+func TestBINMajorityBinSpeciesResolverConflictOnTie(t *testing.T) {
+	resolver := newBinMajorityBinSpeciesResolver()
 
 	resolver.Observe("BOLD:TIE0001", "Panthera", "Panthera leo")
 	resolver.Observe("BOLD:TIE0001", "Panthera", "Panthera onca")
@@ -110,8 +110,8 @@ func TestBioscanBinSpeciesResolverConflictOnTie(t *testing.T) {
 	}
 }
 
-func TestBioscanBinSpeciesResolverIgnoresUnresolvedAndMismatch(t *testing.T) {
-	resolver := newBioscanBinSpeciesResolver()
+func TestBINMajorityBinSpeciesResolverIgnoresUnresolvedAndMismatch(t *testing.T) {
+	resolver := newBinMajorityBinSpeciesResolver()
 
 	resolver.Observe("BOLD:BAD0001", "Homo", "Homo sp. BOLD:BAD0001")
 	resolver.Observe("BOLD:BAD0001", "Homo", "None")
@@ -123,8 +123,8 @@ func TestBioscanBinSpeciesResolverIgnoresUnresolvedAndMismatch(t *testing.T) {
 	}
 }
 
-func TestBioscanBinSpeciesResolverConflictWithoutMajority(t *testing.T) {
-	resolver := newBioscanBinSpeciesResolver()
+func TestBINMajorityBinSpeciesResolverConflictWithoutMajority(t *testing.T) {
+	resolver := newBinMajorityBinSpeciesResolver()
 
 	resolver.Observe("BOLD:WEAK1", "Apis", "Apis mellifera")
 	resolver.Observe("BOLD:WEAK1", "Apis", "Apis cerana")

@@ -14,7 +14,7 @@ func runExtract(args []string) {
 	fs := flag.NewFlagSet("extract", flag.ExitOnError)
 	input := fs.String("input", "BOLD_Public.*/BOLD_Public.*.tsv", "BOLD input file (TSV or Parquet)")
 	output := fs.String("output", "taxonkit_input.tsv", "Output taxonkit input TSV")
-	curateProtocol := fs.String("curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bioscan-5m)")
+	curateProtocol := fs.String("curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bin-majority)")
 	curateReport := fs.String("curate-report", "", "Optional extraction curation JSON report path")
 	curateAudit := fs.String("curate-audit", "", "Optional extraction curation audit TSV path")
 	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep labels verbatim, empty the species and keep the genus (genus), or drop the records (exclude)")

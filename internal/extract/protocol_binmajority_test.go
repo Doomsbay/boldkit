@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-func TestBioscanCurateSubfamilyHoleAndEpithetOnlySpecies(t *testing.T) {
-	curatorRaw, err := NewBioscan5MCurator(CurationConfig{Protocol: ProtocolBioscan5M}, "")
+func TestBINMajorityCurateSubfamilyHoleAndEpithetOnlySpecies(t *testing.T) {
+	curatorRaw, err := NewBINMajorityCurator(CurationConfig{Protocol: ProtocolBINMajority}, "")
 	if err != nil {
-		t.Fatalf("NewBioscan5MCurator failed: %v", err)
+		t.Fatalf("NewBINMajorityCurator failed: %v", err)
 	}
-	curator := curatorRaw.(*Bioscan5MCurator)
+	curator := curatorRaw.(*BINMajorityCurator)
 
 	rec := &TaxonRecord{
 		Family:    "Crambidae",
@@ -35,7 +35,7 @@ func TestBioscanCurateSubfamilyHoleAndEpithetOnlySpecies(t *testing.T) {
 	}
 }
 
-func TestBioscanCurateBinCanonicalAdoption(t *testing.T) {
+func TestBINMajorityCurateBinCanonicalAdoption(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
@@ -48,7 +48,7 @@ func TestBioscanCurateBinCanonicalAdoption(t *testing.T) {
 		t.Fatalf("write input: %v", err)
 	}
 
-	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBioscan5M}.Normalized()); err != nil {
+	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBINMajority}.Normalized()); err != nil {
 		t.Fatalf("BuildTaxonkit failed: %v", err)
 	}
 	data, err := os.ReadFile(output)
@@ -61,7 +61,7 @@ func TestBioscanCurateBinCanonicalAdoption(t *testing.T) {
 	}
 }
 
-func TestBioscanCurateGenusMismatchFallsBackToBinProvisional(t *testing.T) {
+func TestBINMajorityCurateGenusMismatchFallsBackToBinProvisional(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
@@ -74,7 +74,7 @@ func TestBioscanCurateGenusMismatchFallsBackToBinProvisional(t *testing.T) {
 		t.Fatalf("write input: %v", err)
 	}
 
-	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBioscan5M}.Normalized()); err != nil {
+	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBINMajority}.Normalized()); err != nil {
 		t.Fatalf("BuildTaxonkit failed: %v", err)
 	}
 	data, err := os.ReadFile(output)
@@ -87,7 +87,7 @@ func TestBioscanCurateGenusMismatchFallsBackToBinProvisional(t *testing.T) {
 	}
 }
 
-func TestBioscanCurateDoesNotAdoptConflictedBinSpecies(t *testing.T) {
+func TestBINMajorityCurateDoesNotAdoptConflictedBinSpecies(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
@@ -101,7 +101,7 @@ func TestBioscanCurateDoesNotAdoptConflictedBinSpecies(t *testing.T) {
 		t.Fatalf("write input: %v", err)
 	}
 
-	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBioscan5M}.Normalized()); err != nil {
+	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBINMajority}.Normalized()); err != nil {
 		t.Fatalf("BuildTaxonkit failed: %v", err)
 	}
 	data, err := os.ReadFile(output)
@@ -117,7 +117,7 @@ func TestBioscanCurateDoesNotAdoptConflictedBinSpecies(t *testing.T) {
 	}
 }
 
-func TestBioscanReportCountsReconcileWithAudit(t *testing.T) {
+func TestBINMajorityReportCountsReconcileWithAudit(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
@@ -139,7 +139,7 @@ func TestBioscanReportCountsReconcileWithAudit(t *testing.T) {
 	}
 
 	cfg := CurationConfig{
-		Protocol:   ProtocolBioscan5M,
+		Protocol:   ProtocolBINMajority,
 		ReportPath: report,
 		AuditPath:  audit,
 	}.Normalized()
@@ -210,7 +210,7 @@ func TestBioscanReportCountsReconcileWithAudit(t *testing.T) {
 	}
 }
 
-func TestBioscanFailedAuditWriteKeepsPreviousFiles(t *testing.T) {
+func TestBINMajorityFailedAuditWriteKeepsPreviousFiles(t *testing.T) {
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
@@ -233,7 +233,7 @@ func TestBioscanFailedAuditWriteKeepsPreviousFiles(t *testing.T) {
 	}
 
 	cfg := CurationConfig{
-		Protocol:   ProtocolBioscan5M,
+		Protocol:   ProtocolBINMajority,
 		ReportPath: report,
 		AuditPath:  audit,
 	}.Normalized()

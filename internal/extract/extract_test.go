@@ -25,7 +25,7 @@ func TestFinalizeAuditCleansUpAfterFlushError(t *testing.T) {
 	if _, err := writer.WriteString("audit row\n"); err != nil {
 		t.Fatal(err)
 	}
-	curator := &Bioscan5MCurator{audit: af, auditWriter: writer}
+	curator := &BINMajorityCurator{audit: af, auditWriter: writer}
 	if err := curator.Finalize(); err == nil || !strings.Contains(err.Error(), "flush audit") {
 		t.Fatalf("expected flush error, got %v", err)
 	}
@@ -48,9 +48,9 @@ func TestBuildTaxonkitRejectsCurationPathsAliasingOutput(t *testing.T) {
 	}
 
 	for name, cfg := range map[string]CurationConfig{
-		"report aliases output": {Protocol: ProtocolBioscan5M, ReportPath: output},
-		"audit aliases output":  {Protocol: ProtocolBioscan5M, AuditPath: output},
-		"report aliases audit":  {Protocol: ProtocolBioscan5M, ReportPath: filepath.Join(tmp, "r.json"), AuditPath: filepath.Join(tmp, "r.json")},
+		"report aliases output": {Protocol: ProtocolBINMajority, ReportPath: output},
+		"audit aliases output":  {Protocol: ProtocolBINMajority, AuditPath: output},
+		"report aliases audit":  {Protocol: ProtocolBINMajority, ReportPath: filepath.Join(tmp, "r.json"), AuditPath: filepath.Join(tmp, "r.json")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := BuildTaxonkit(input, output, 0, -1, cfg.Normalized()); err == nil {
@@ -74,7 +74,7 @@ func TestBuildTaxonkitRejectsCurationPathsAliasingOutput(t *testing.T) {
 		if err := os.Symlink(output, report); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
-		cfg := CurationConfig{Protocol: ProtocolBioscan5M, ReportPath: report}
+		cfg := CurationConfig{Protocol: ProtocolBINMajority, ReportPath: report}
 		if _, err := BuildTaxonkit(input, output, 0, -1, cfg.Normalized()); err == nil || !strings.Contains(err.Error(), "refers to") {
 			t.Fatalf("expected symlink alias rejection, got %v", err)
 		}
@@ -107,7 +107,7 @@ func TestBuildTaxonkitPublishFailureKeepsCurationFiles(t *testing.T) {
 	}
 
 	cfg := CurationConfig{
-		Protocol:   ProtocolBioscan5M,
+		Protocol:   ProtocolBINMajority,
 		ReportPath: report,
 		AuditPath:  audit,
 	}.Normalized()
@@ -273,7 +273,7 @@ func TestBuildTaxonkitProcessIDFallback(t *testing.T) {
 	}{
 		{"default leaves no-BIN record at genus", CurationConfig{}, "\tCanis\t\tP1\n"},
 		{"opt-in processid filler", CurationConfig{ProcessIDFallback: true}, "\tCanis\tCanis sp. P1\tP1\n"},
-		{"bioscan-5m ignores the filler", CurationConfig{Protocol: ProtocolBioscan5M, ProcessIDFallback: true}, "\tCanis\t\tP1\n"},
+		{"bin-majority ignores the filler", CurationConfig{Protocol: ProtocolBINMajority, ProcessIDFallback: true}, "\tCanis\t\tP1\n"},
 	}
 	for i, tc := range cases {
 		output := filepath.Join(tmp, fmt.Sprintf("out%d.tsv", i))
@@ -316,5 +316,12 @@ func TestBuildTaxonkitTreatsNullTokenIDsAsMissing(t *testing.T) {
 		"Animalia\tChordata\tMammalia\tCarnivora\tCanidae\t\t\tCanis\tCanis sp. BOLD:AAA0002\tP2\n"
 	if string(data) != want {
 		t.Fatalf("output:\n%s\nwant:\n%s", data, want)
+	}
+}
+
+func TestCurationRejectsOldProtocolNameWithHint(t *testing.T) {
+	err := CurationConfig{Protocol: " BIOSCAN-5M "}.Normalized().Validate()
+	if err == nil || !strings.Contains(err.Error(), `"bin-majority"`) {
+		t.Fatalf("expected rename hint for the old protocol name, got %v", err)
 	}
 }

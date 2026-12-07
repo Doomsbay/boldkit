@@ -5,23 +5,23 @@ import (
 	"unicode"
 )
 
-type bioscanSpeciesKind string
+type binMajoritySpeciesKind string
 
 const (
-	bioscanSpeciesEmpty    bioscanSpeciesKind = "empty"
-	bioscanSpeciesResolved bioscanSpeciesKind = "resolved"
-	bioscanSpeciesOpen     bioscanSpeciesKind = "open"
+	binMajoritySpeciesEmpty    binMajoritySpeciesKind = "empty"
+	binMajoritySpeciesResolved binMajoritySpeciesKind = "resolved"
+	binMajoritySpeciesOpen     binMajoritySpeciesKind = "open"
 )
 
-type bioscanSpeciesInfo struct {
-	Kind       bioscanSpeciesKind
+type binMajoritySpeciesInfo struct {
+	Kind       binMajoritySpeciesKind
 	Normalized string
 	Canonical  string
 	Genus      string
 	Epithet    string
 }
 
-var bioscanPlaceholderTokens = map[string]struct{}{
+var binMajorityPlaceholderTokens = map[string]struct{}{
 	"":             {},
 	"-":            {},
 	"n/a":          {},
@@ -34,7 +34,7 @@ var bioscanPlaceholderTokens = map[string]struct{}{
 	"unknown":      {},
 }
 
-var bioscanOpenNomenclatureTokens = map[string]struct{}{
+var binMajorityOpenNomenclatureTokens = map[string]struct{}{
 	"aff":         {},
 	"cf":          {},
 	"complex":     {},
@@ -48,7 +48,7 @@ var bioscanOpenNomenclatureTokens = map[string]struct{}{
 	"unknown":     {},
 }
 
-func bioscanNormalizeLabel(value string) string {
+func binMajorityNormalizeLabel(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
@@ -58,24 +58,24 @@ func bioscanNormalizeLabel(value string) string {
 		return ""
 	}
 	value = strings.Join(parts, " ")
-	if _, ok := bioscanPlaceholderTokens[strings.ToLower(value)]; ok {
+	if _, ok := binMajorityPlaceholderTokens[strings.ToLower(value)]; ok {
 		return ""
 	}
 	return value
 }
 
-func bioscanNormalizeToken(token string) string {
+func binMajorityNormalizeToken(token string) string {
 	token = strings.ToLower(strings.TrimSpace(token))
 	token = strings.Trim(token, ".,;:()[]{}")
 	return token
 }
 
-func bioscanIsOpenMarker(token string) bool {
-	_, ok := bioscanOpenNomenclatureTokens[bioscanNormalizeToken(token)]
+func binMajorityIsOpenMarker(token string) bool {
+	_, ok := binMajorityOpenNomenclatureTokens[binMajorityNormalizeToken(token)]
 	return ok
 }
 
-func bioscanIsGenusToken(token string) bool {
+func binMajorityIsGenusToken(token string) bool {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return false
@@ -96,7 +96,7 @@ func bioscanIsGenusToken(token string) bool {
 	return !firstRune
 }
 
-func bioscanIsEpithetToken(token string) bool {
+func binMajorityIsEpithetToken(token string) bool {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return false
@@ -110,30 +110,30 @@ func bioscanIsEpithetToken(token string) bool {
 	return true
 }
 
-func bioscanParseSpecies(species string) bioscanSpeciesInfo {
-	norm := bioscanNormalizeLabel(species)
+func binMajorityParseSpecies(species string) binMajoritySpeciesInfo {
+	norm := binMajorityNormalizeLabel(species)
 	if norm == "" {
-		return bioscanSpeciesInfo{Kind: bioscanSpeciesEmpty}
+		return binMajoritySpeciesInfo{Kind: binMajoritySpeciesEmpty}
 	}
 
 	parts := strings.Fields(norm)
 	if len(parts) < 2 {
-		return bioscanSpeciesInfo{
-			Kind:       bioscanSpeciesOpen,
+		return binMajoritySpeciesInfo{
+			Kind:       binMajoritySpeciesOpen,
 			Normalized: norm,
 		}
 	}
 
-	if bioscanIsOpenMarker(parts[0]) || bioscanIsOpenMarker(parts[1]) {
-		return bioscanSpeciesInfo{
-			Kind:       bioscanSpeciesOpen,
+	if binMajorityIsOpenMarker(parts[0]) || binMajorityIsOpenMarker(parts[1]) {
+		return binMajoritySpeciesInfo{
+			Kind:       binMajoritySpeciesOpen,
 			Normalized: norm,
 		}
 	}
 	for _, part := range parts[2:] {
-		if bioscanIsOpenMarker(part) {
-			return bioscanSpeciesInfo{
-				Kind:       bioscanSpeciesOpen,
+		if binMajorityIsOpenMarker(part) {
+			return binMajoritySpeciesInfo{
+				Kind:       binMajoritySpeciesOpen,
 				Normalized: norm,
 			}
 		}
@@ -141,15 +141,15 @@ func bioscanParseSpecies(species string) bioscanSpeciesInfo {
 
 	genus := parts[0]
 	epithet := strings.ToLower(parts[1])
-	if !bioscanIsGenusToken(genus) || !bioscanIsEpithetToken(epithet) {
-		return bioscanSpeciesInfo{
-			Kind:       bioscanSpeciesOpen,
+	if !binMajorityIsGenusToken(genus) || !binMajorityIsEpithetToken(epithet) {
+		return binMajoritySpeciesInfo{
+			Kind:       binMajoritySpeciesOpen,
 			Normalized: norm,
 		}
 	}
 
-	return bioscanSpeciesInfo{
-		Kind:       bioscanSpeciesResolved,
+	return binMajoritySpeciesInfo{
+		Kind:       binMajoritySpeciesResolved,
 		Normalized: norm,
 		Canonical:  genus + " " + epithet,
 		Genus:      genus,
@@ -157,8 +157,8 @@ func bioscanParseSpecies(species string) bioscanSpeciesInfo {
 	}
 }
 
-func bioscanInferGenus(species string) string {
-	species = bioscanNormalizeLabel(species)
+func binMajorityInferGenus(species string) string {
+	species = binMajorityNormalizeLabel(species)
 	if species == "" {
 		return ""
 	}
@@ -167,54 +167,54 @@ func bioscanInferGenus(species string) string {
 		return ""
 	}
 	head := parts[0]
-	if bioscanIsOpenMarker(head) {
+	if binMajorityIsOpenMarker(head) {
 		return ""
 	}
-	if bioscanIsGenusToken(head) {
+	if binMajorityIsGenusToken(head) {
 		return head
 	}
 	return ""
 }
 
-func bioscanProvisionalSpecies(genus, binURI string) string {
-	genus = bioscanNormalizeLabel(genus)
-	binURI = bioscanNormalizeLabel(binURI)
+func binMajorityProvisionalSpecies(genus, binURI string) string {
+	genus = binMajorityNormalizeLabel(genus)
+	binURI = binMajorityNormalizeLabel(binURI)
 	if genus == "" || binURI == "" {
 		return ""
 	}
 	return genus + " sp. " + binURI
 }
 
-type bioscanBinSpeciesResolver struct {
+type binMajorityBinSpeciesResolver struct {
 	counts map[string]map[string]int
 }
 
-type bioscanBinResolution struct {
+type binMajorityBinResolution struct {
 	Canonical string
 	Accepted  bool
 	Conflict  bool
 }
 
-func newBioscanBinSpeciesResolver() *bioscanBinSpeciesResolver {
-	return &bioscanBinSpeciesResolver{
+func newBinMajorityBinSpeciesResolver() *binMajorityBinSpeciesResolver {
+	return &binMajorityBinSpeciesResolver{
 		counts: make(map[string]map[string]int),
 	}
 }
 
-func (r *bioscanBinSpeciesResolver) Observe(binURI, genus, species string) {
+func (r *binMajorityBinSpeciesResolver) Observe(binURI, genus, species string) {
 	if r == nil {
 		return
 	}
-	bin := bioscanNormalizeLabel(binURI)
+	bin := binMajorityNormalizeLabel(binURI)
 	if bin == "" {
 		return
 	}
-	info := bioscanParseSpecies(species)
-	if info.Kind != bioscanSpeciesResolved || info.Canonical == "" {
+	info := binMajorityParseSpecies(species)
+	if info.Kind != binMajoritySpeciesResolved || info.Canonical == "" {
 		return
 	}
 
-	genus = bioscanNormalizeLabel(genus)
+	genus = binMajorityNormalizeLabel(genus)
 	if genus != "" && !strings.EqualFold(genus, info.Genus) {
 		return
 	}
@@ -227,23 +227,23 @@ func (r *bioscanBinSpeciesResolver) Observe(binURI, genus, species string) {
 	bySpecies[info.Canonical]++
 }
 
-func (r *bioscanBinSpeciesResolver) Resolve(binURI string) bioscanBinResolution {
+func (r *binMajorityBinSpeciesResolver) Resolve(binURI string) binMajorityBinResolution {
 	if r == nil {
-		return bioscanBinResolution{}
+		return binMajorityBinResolution{}
 	}
-	bin := bioscanNormalizeLabel(binURI)
+	bin := binMajorityNormalizeLabel(binURI)
 	if bin == "" {
-		return bioscanBinResolution{}
+		return binMajorityBinResolution{}
 	}
 
 	bySpecies, ok := r.counts[bin]
 	if !ok || len(bySpecies) == 0 {
-		return bioscanBinResolution{}
+		return binMajorityBinResolution{}
 	}
 
 	if len(bySpecies) == 1 {
 		for species := range bySpecies {
-			return bioscanBinResolution{
+			return binMajorityBinResolution{
 				Canonical: species,
 				Accepted:  true,
 			}
@@ -269,12 +269,12 @@ func (r *bioscanBinSpeciesResolver) Resolve(binURI string) bioscanBinResolution 
 
 	// Accept only when there is a strict majority and a unique top species.
 	if best != "" && bestCount > second && bestCount*2 > total {
-		return bioscanBinResolution{
+		return binMajorityBinResolution{
 			Canonical: best,
 			Accepted:  true,
 		}
 	}
-	return bioscanBinResolution{
+	return binMajorityBinResolution{
 		Conflict: true,
 	}
 }

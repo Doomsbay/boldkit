@@ -112,7 +112,7 @@ The Go `package` command and `pipeline -package` check release output paths befo
 Ranks: `kingdom -> phylum -> class -> order -> family -> subfamily -> tribe -> genus -> species`
 - Missing intermediate ranks are skipped.
 - If genus exists but species is missing, species is filled as `Genus sp. BIN`; without a BIN the record stays at genus (`-processid-fallback` restores the older `Genus sp. PROCESSID` filler).
-- Optional extraction curation (`-curate-protocol bioscan-5m`) is available.
+- Optional extraction curation (`-curate-protocol bin-majority`) repairs labels using BINs: a placeholder or empty species takes the species name held by a strict majority of its BIN's named records, otherwise `Genus sp. BIN`. This is BoldKit's own method; it does not reproduce the BIOSCAN-5M label cleaning.
 - Records without genus attach to the deepest available rank.
 - No artificial “Unidentified” taxa are created.
 - Each sequence is attached as a leaf using its processid.

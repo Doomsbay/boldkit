@@ -9,26 +9,26 @@ import (
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
-type Bioscan5MCurator struct {
+type BINMajorityCurator struct {
 	cfg            CurationConfig
 	inputPath      string
-	resolver       *bioscanBinSpeciesResolver
-	binCanonical   map[string]bioscanSpeciesInfo
+	resolver       *binMajorityBinSpeciesResolver
+	binCanonical   map[string]binMajoritySpeciesInfo
 	binsObserved   int
 	binsCanonical  int
 	binsConflicted int
-	stats          bioscanCurationStats
+	stats          binMajorityCurationStats
 	audit          *boldio.AtomicFile
 	auditWriter    *bufio.Writer
 	report         *boldio.AtomicFile
 }
 
-func NewBioscan5MCurator(cfg CurationConfig, inputPath string) (Curator, error) {
-	c := &Bioscan5MCurator{
+func NewBINMajorityCurator(cfg CurationConfig, inputPath string) (Curator, error) {
+	c := &BINMajorityCurator{
 		cfg:          cfg,
 		inputPath:    inputPath,
-		resolver:     newBioscanBinSpeciesResolver(),
-		binCanonical: make(map[string]bioscanSpeciesInfo),
+		resolver:     newBinMajorityBinSpeciesResolver(),
+		binCanonical: make(map[string]binMajoritySpeciesInfo),
 	}
 	if err := c.openAudit(); err != nil {
 		c.Discard()
@@ -43,7 +43,7 @@ func NewBioscan5MCurator(cfg CurationConfig, inputPath string) (Curator, error) 
 	return c, nil
 }
 
-func (c *Bioscan5MCurator) prime(inputPath string) error {
+func (c *BINMajorityCurator) prime(inputPath string) error {
 	opts := boldio.DefaultOptions()
 	var (
 		idxBin     = -1
@@ -62,30 +62,30 @@ func (c *Bioscan5MCurator) prime(inputPath string) error {
 			return nil
 		}
 
-		binURI := bioscanNormalizeLabel(string(util.Field(row.Fields, idxBin)))
-		genus := bioscanNormalizeLabel(string(util.Field(row.Fields, idxGenus)))
-		species := bioscanNormalizeLabel(string(util.Field(row.Fields, idxSpecies)))
+		binURI := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxBin)))
+		genus := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxGenus)))
+		species := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxSpecies)))
 		c.resolver.Observe(binURI, genus, species)
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("bioscan prime: %w", err)
+		return fmt.Errorf("bin-majority prime: %w", err)
 	}
 	c.buildBinDecisions()
 	return nil
 }
 
-func (c *Bioscan5MCurator) buildBinDecisions() {
+func (c *BINMajorityCurator) buildBinDecisions() {
 	c.binsObserved = 0
 	c.binsCanonical = 0
 	c.binsConflicted = 0
-	c.binCanonical = make(map[string]bioscanSpeciesInfo)
+	c.binCanonical = make(map[string]binMajoritySpeciesInfo)
 	for bin := range c.resolver.counts {
 		c.binsObserved++
 		resolution := c.resolver.Resolve(bin)
 		if resolution.Accepted {
-			info := bioscanParseSpecies(resolution.Canonical)
-			if info.Kind == bioscanSpeciesResolved && info.Canonical != "" {
+			info := binMajorityParseSpecies(resolution.Canonical)
+			if info.Kind == binMajoritySpeciesResolved && info.Canonical != "" {
 				c.binCanonical[bin] = info
 				c.binsCanonical++
 			}
@@ -97,19 +97,19 @@ func (c *Bioscan5MCurator) buildBinDecisions() {
 	}
 }
 
-func (c *Bioscan5MCurator) canonicalForBin(binURI string) (bioscanSpeciesInfo, bool) {
-	bin := bioscanNormalizeLabel(binURI)
+func (c *BINMajorityCurator) canonicalForBin(binURI string) (binMajoritySpeciesInfo, bool) {
+	bin := binMajorityNormalizeLabel(binURI)
 	if bin == "" {
-		return bioscanSpeciesInfo{}, false
+		return binMajoritySpeciesInfo{}, false
 	}
 	info, ok := c.binCanonical[bin]
 	if !ok {
-		return bioscanSpeciesInfo{}, false
+		return binMajoritySpeciesInfo{}, false
 	}
 	return info, true
 }
 
-func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
+func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
 	if rec == nil {
 		return nil
 	}
@@ -117,16 +117,16 @@ func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
 	original := *rec
 	ruleSet := make(map[string]struct{})
 
-	rec.Kingdom = bioscanNormalizeLabel(rec.Kingdom)
-	rec.Phylum = bioscanNormalizeLabel(rec.Phylum)
-	rec.Class = bioscanNormalizeLabel(rec.Class)
-	rec.Order = bioscanNormalizeLabel(rec.Order)
-	rec.Family = bioscanNormalizeLabel(rec.Family)
-	rec.Subfamily = bioscanNormalizeLabel(rec.Subfamily)
-	rec.Tribe = bioscanNormalizeLabel(rec.Tribe)
-	rec.Genus = bioscanNormalizeLabel(rec.Genus)
-	rec.Species = bioscanNormalizeLabel(rec.Species)
-	rec.BinURI = bioscanNormalizeLabel(rec.BinURI)
+	rec.Kingdom = binMajorityNormalizeLabel(rec.Kingdom)
+	rec.Phylum = binMajorityNormalizeLabel(rec.Phylum)
+	rec.Class = binMajorityNormalizeLabel(rec.Class)
+	rec.Order = binMajorityNormalizeLabel(rec.Order)
+	rec.Family = binMajorityNormalizeLabel(rec.Family)
+	rec.Subfamily = binMajorityNormalizeLabel(rec.Subfamily)
+	rec.Tribe = binMajorityNormalizeLabel(rec.Tribe)
+	rec.Genus = binMajorityNormalizeLabel(rec.Genus)
+	rec.Species = binMajorityNormalizeLabel(rec.Species)
+	rec.BinURI = binMajorityNormalizeLabel(rec.BinURI)
 	if rec.Kingdom != original.Kingdom || rec.Phylum != original.Phylum || rec.Class != original.Class ||
 		rec.Order != original.Order || rec.Family != original.Family || rec.Subfamily != original.Subfamily ||
 		rec.Tribe != original.Tribe || rec.Genus != original.Genus || rec.Species != original.Species ||
@@ -139,18 +139,18 @@ func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
 		ruleSet[ruleSubfamilyFill] = struct{}{}
 	}
 
-	if rec.Genus != "" && bioscanIsEpithetToken(rec.Species) {
+	if rec.Genus != "" && binMajorityIsEpithetToken(rec.Species) {
 		rec.Species = rec.Genus + " " + strings.ToLower(rec.Species)
 		ruleSet[ruleEpithetOnlyFix] = struct{}{}
 	}
 
-	speciesInfo := bioscanParseSpecies(rec.Species)
+	speciesInfo := binMajorityParseSpecies(rec.Species)
 	binInfo, hasBinCanonical := c.canonicalForBin(rec.BinURI)
 	genus := rec.Genus
 	var species string
 
 	switch speciesInfo.Kind {
-	case bioscanSpeciesResolved:
+	case binMajoritySpeciesResolved:
 		if genus == "" {
 			genus = speciesInfo.Genus
 			species = speciesInfo.Canonical
@@ -170,12 +170,12 @@ func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
 			ruleSet[ruleBinCanonicalAdopt] = struct{}{}
 			break
 		}
-		species = bioscanProvisionalSpecies(genus, rec.BinURI)
+		species = binMajorityProvisionalSpecies(genus, rec.BinURI)
 		ruleSet[ruleGenusSpeciesMismatchDemote] = struct{}{}
 
-	case bioscanSpeciesOpen, bioscanSpeciesEmpty:
+	case binMajoritySpeciesOpen, binMajoritySpeciesEmpty:
 		if genus == "" {
-			genus = bioscanInferGenus(speciesInfo.Normalized)
+			genus = binMajorityInferGenus(speciesInfo.Normalized)
 			if genus != "" {
 				ruleSet[ruleGenusInferred] = struct{}{}
 			}
@@ -188,18 +188,18 @@ func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
 			break
 		}
 
-		species = bioscanProvisionalSpecies(genus, rec.BinURI)
+		species = binMajorityProvisionalSpecies(genus, rec.BinURI)
 		if species != "" && species != rec.Species {
 			ruleSet[ruleOpenToBinProvisional] = struct{}{}
 		}
 	default:
-		species = bioscanProvisionalSpecies(genus, rec.BinURI)
+		species = binMajorityProvisionalSpecies(genus, rec.BinURI)
 		if species != "" && species != rec.Species {
 			ruleSet[ruleOpenToBinProvisional] = struct{}{}
 		}
 	}
 
-	if species == "" && speciesInfo.Kind != bioscanSpeciesEmpty {
+	if species == "" && speciesInfo.Kind != binMajoritySpeciesEmpty {
 		if rec.BinURI == "" {
 			ruleSet[ruleProvisionalDroppedNoBin] = struct{}{}
 		} else {
@@ -221,8 +221,8 @@ func (c *Bioscan5MCurator) Curate(rec *TaxonRecord) error {
 	return nil
 }
 
-func (c *Bioscan5MCurator) Finalize() error {
-	util.Logf("extract (%s): bins-observed=%d bins-canonical=%d bins-conflicted=%d", ProtocolBioscan5M, c.binsObserved, c.binsCanonical, c.binsConflicted)
+func (c *BINMajorityCurator) Finalize() error {
+	util.Logf("extract (%s): bins-observed=%d bins-canonical=%d bins-conflicted=%d", ProtocolBINMajority, c.binsObserved, c.binsCanonical, c.binsConflicted)
 	if err := c.finalizeAudit(); err != nil {
 		return err
 	}

@@ -28,7 +28,7 @@ func runPipeline(args []string) {
 	skipManifest := fs.Bool("skip-manifest", false, "Skip manifest.json (only when --package)")
 	skipChecksums := fs.Bool("skip-checksums", false, "Skip SHA256SUMS.txt (only when --package)")
 	snapshot := fs.String("snapshot-id", "", "Snapshot ID suffix for releases (default: derive from input filename)")
-	extractCurateProtocol := fs.String("extract-curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bioscan-5m)")
+	extractCurateProtocol := fs.String("extract-curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bin-majority)")
 	extractCurateReport := fs.String("extract-curate-report", "", "Optional extraction curation JSON report path")
 	extractCurateAudit := fs.String("extract-curate-audit", "", "Optional extraction curation audit TSV path")
 	extractPlaceholder := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling in extract: keep labels verbatim, empty the species and keep the genus (genus), or drop the records (exclude)")

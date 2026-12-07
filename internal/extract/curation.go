@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	ProtocolNone      = "none"
-	ProtocolBioscan5M = "bioscan-5m"
+	ProtocolNone        = "none"
+	ProtocolBINMajority = "bin-majority"
 )
 
 type CurationConfig struct {
@@ -38,10 +38,12 @@ func (c CurationConfig) Normalized() CurationConfig {
 
 func (c CurationConfig) Validate() error {
 	switch c.Protocol {
-	case ProtocolNone, ProtocolBioscan5M:
+	case ProtocolNone, ProtocolBINMajority:
 		// known profile
+	case "bioscan-5m":
+		return fmt.Errorf("protocol %q was renamed to %q: it is BoldKit's BIN-majority method, not the BIOSCAN-5M label cleaning", c.Protocol, ProtocolBINMajority)
 	default:
-		return fmt.Errorf("unknown protocol %q (supported: %s,%s)", c.Protocol, ProtocolNone, ProtocolBioscan5M)
+		return fmt.Errorf("unknown protocol %q (supported: %s,%s)", c.Protocol, ProtocolNone, ProtocolBINMajority)
 	}
 	if err := boldtaxonomy.ValidatePlaceholderPolicy(c.PlaceholderPolicy); err != nil {
 		return err
@@ -127,8 +129,8 @@ func NewCurator(cfg CurationConfig, inputPath string) (Curator, error) {
 	switch cfg.Protocol {
 	case ProtocolNone:
 		return &NoopCurator{}, nil
-	case ProtocolBioscan5M:
-		return NewBioscan5MCurator(cfg, inputPath)
+	case ProtocolBINMajority:
+		return NewBINMajorityCurator(cfg, inputPath)
 	default:
 		return nil, fmt.Errorf("unsupported extraction curation protocol %q", cfg.Protocol)
 	}
