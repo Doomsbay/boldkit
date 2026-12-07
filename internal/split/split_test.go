@@ -935,13 +935,13 @@ func TestSplitConflictCheckUnifiesGapVariantsUnderKeep(t *testing.T) {
 	}
 }
 
-func TestSplitConflictKeyUsesPolicyCleanedEvidence(t *testing.T) {
+func TestSplitConflictKeyKeepsAmbiguousBases(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "input.fasta")
-	if err := os.WriteFile(input, []byte(">P1\nACGT\n>P2\nACNNGT\n"), 0o644); err != nil {
+	if err := os.WriteFile(input, []byte(">P1\nACGT\n>P2\nACNNGT\n>P3\nacnngt\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	labels := map[string]string{"P1": "Alpha", "P2": "Beta"}
+	labels := map[string]string{"P1": "Alpha", "P2": "Beta", "P3": "Gamma"}
 	filter, err := qc.NewRecordFilter(qc.Config{GapPolicy: qc.GapPolicyDrop})
 	if err != nil {
 		t.Fatal(err)
@@ -950,8 +950,8 @@ func TestSplitConflictKeyUsesPolicyCleanedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if conflicts.groups != 1 {
-		t.Fatalf("under drop the conflict key is the policy-cleaned evidence (v0.8.1 semantics): %+v", conflicts)
+	if conflicts.groups != 1 || conflicts.records != 2 {
+		t.Fatalf("QC-rejected N-carrying records must vote on their own barcode, not on the N-deleted one: %+v", conflicts)
 	}
 }
 

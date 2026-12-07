@@ -258,28 +258,37 @@ func CleanSequenceForPolicy(gapPolicy string, seq []byte) ([]byte, SeqCounts) {
 func CleanSequence(seq []byte) ([]byte, SeqCounts) {
 	clean := make([]byte, 0, len(seq))
 	counts := SeqCounts{}
+	first, last := -1, -1
 	for _, c := range seq {
-		switch c {
-		case 'A', 'C', 'G', 'T':
-			clean = append(clean, c)
-		case 'a', 'c', 'g', 't':
-			clean = append(clean, c-32)
-		case 'N', 'n':
-			counts.N++
-		case 'R', 'Y', 'S', 'W', 'K', 'M', 'B', 'D', 'H', 'V',
-			'r', 'y', 's', 'w', 'k', 'm', 'b', 'd', 'h', 'v':
-			counts.Ambig++
-		case '-':
-			counts.Gapped++
-		default:
-			if c == '\r' || c == '\n' || c == '\t' || c == ' ' {
-				continue
-			}
-			counts.Invalid++
+		if c >= 'a' && c <= 'z' {
+			c -= 32
 		}
+		switch {
+		case isACGTBase(c):
+			counts.Bases++
+			if first < 0 {
+				first = len(clean)
+			}
+			last = len(clean)
+		case c == 'N':
+			counts.N++
+		case isIUPACAmbig(c):
+			counts.Ambig++
+		case c == '-':
+			counts.Gapped++
+			continue
+		case c == '\r' || c == '\n' || c == '\t' || c == ' ':
+			continue
+		default:
+			counts.Invalid++
+			c = 'N'
+		}
+		clean = append(clean, c)
 	}
-	counts.Bases = len(clean)
-	return clean, counts
+	if first < 0 {
+		return clean[:0], counts
+	}
+	return clean[first : last+1], counts
 }
 
 func CleanSequenceKeep(seq []byte) ([]byte, SeqCounts) {

@@ -16,8 +16,8 @@ func runQC(args []string) {
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
 	requireRanks := fs.String("require-ranks", boldtaxonomy.DefaultRanksCSV(), "Comma-separated ranks required to keep a sequence (empty disables filtering)")
 
-	minLen := fs.Int("min-length", 0, "Minimum cleaned sequence length (0 disables)")
-	maxLen := fs.Int("max-length", 0, "Maximum cleaned sequence length (0 disables)")
+	minLen := fs.Int("min-length", 0, "Minimum sequence length in ACGT bases (0 disables)")
+	maxLen := fs.Int("max-length", 0, "Maximum sequence length in ACGT bases (0 disables)")
 	maxN := fs.Int("max-n", -1, "Maximum N count allowed (-1 disables)")
 	maxAmbig := fs.Int("max-ambig", -1, "Maximum IUPAC ambiguous count allowed (-1 disables)")
 	maxInvalid := fs.Int("max-invalid", 0, "Maximum invalid character count allowed")

@@ -508,3 +508,47 @@ func readQCStats(t *testing.T, report string) Stats {
 	}
 	return stats
 }
+
+func TestQCDropAndMergeKeepInternalAmbiguousBases(t *testing.T) {
+	content := ">P1\nRacgtNRYacgtY\n>P2\nACGT-NACGT\n>P3\nACGTXACGT\n>P4\nNNNNACGTA\n"
+	for _, tc := range []struct {
+		policy  string
+		output  string
+		written int
+		gapped  int
+	}{
+		{GapPolicyDrop, ">P1\nACGTNRYACGT\n>P3\nACGTNACGT\n", 2, 1},
+		{GapPolicyMerge, ">P1\nACGTNRYACGT\n>P2\nACGTNACGT\n>P3\nACGTNACGT\n", 3, 0},
+	} {
+		dir := t.TempDir()
+		input := filepath.Join(dir, "input.fasta")
+		if err := os.WriteFile(input, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		output := filepath.Join(dir, "clean.fasta")
+		report := filepath.Join(dir, "report.json")
+		cfg := Config{
+			MaxLen:     8,
+			MaxN:       3,
+			MaxAmbig:   -1,
+			MaxInvalid: 1,
+			GapPolicy:  tc.policy,
+			OutputPath: output,
+			ReportPath: report,
+		}
+		if err := RunQC(input, cfg); err != nil {
+			t.Fatalf("RunQC(%s): %v", tc.policy, err)
+		}
+		got, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.output {
+			t.Fatalf("policy %s: got %q, want %q", tc.policy, got, tc.output)
+		}
+		stats := readQCStats(t, report)
+		if stats.Written != tc.written || stats.Gapped != tc.gapped || stats.TooManyN != 1 || stats.TooLong != 0 {
+			t.Fatalf("policy %s: unexpected stats: %+v", tc.policy, stats)
+		}
+	}
+}
