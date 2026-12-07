@@ -11,14 +11,14 @@ Build NCBI-style taxonomy databases and marker-specific FASTA reference sets fro
 - Build `taxonkit_input.tsv`, `nodes.dmp`, `names.dmp`, `taxid.map`, and per-marker FASTAs from BOLD snapshots.
 - Run classifier preparation workflows (`qc`, `format`, `classify`, `split`) for benchmark-ready reference libraries.
 - Package outputs into release artifacts with checksums and manifest metadata.
-- For full command/flag details, use the wiki ([Usage](https://github.com/Doomsbay/boldkit/wiki/Usage)).
+- For full command/flag details, run `boldkit <command> -help`.
 
 ## Requirements
 - Bash, awk (gawk)
 - TaxonKit (>= 0.16) for taxdump generation
 - zip, gzip
 - sha256sum or shasum (for checksums)
-- Optional: BoldKit Go (download/compile) for faster extraction/markers; see wiki for details.
+- Optional: BoldKit Go (download/compile) for faster extraction/markers; see [BoldKit CLI (Go)](#boldkit-cli-go).
 
 ## Quick start (bash pipeline)
 ```bash
@@ -33,7 +33,7 @@ bash boldkit.sh \
 Note: BOLD snapshots are very large; processing can take a long time.
 
 ## BoldKit CLI (Go)
-If you prefer the Go tools for speed, download or build the BoldKit binary and see the GitHub wiki for commands and parameters. The bash pipeline does not require Go.
+If you prefer the Go tools for speed, download or build the BoldKit binary and run `boldkit <command> -help` for commands and parameters. The bash pipeline does not require Go.
 
 Build from source with Go 1.24.9 or newer:
 
@@ -42,13 +42,8 @@ make build
 ./dist/boldkit --help
 ```
 
-Wiki pages:
-- [Download](https://github.com/Doomsbay/boldkit/wiki/Download)
-- [Quick Start](https://github.com/Doomsbay/boldkit/wiki/Quick-Start)
-- [Usage](https://github.com/Doomsbay/boldkit/wiki/Usage)
-- [Splits + BIOSCAN-5M](https://github.com/Doomsbay/boldkit/wiki/Splits-and-BIOSCAN-5M)
-- [Examples](https://github.com/Doomsbay/boldkit/wiki/Examples)
-- [FAQ](https://github.com/Doomsbay/boldkit/wiki/FAQ)
+## Documentation
+This README, `boldkit <command> -help` and the [CHANGELOG](CHANGELOG.md) are the documentation for BoldKit. The GitHub wiki is temporarily unmaintained: its pages describe earlier releases and may not match current behaviour.
 
 ## Pipeline workflow
 `boldkit.sh` runs:
@@ -75,7 +70,7 @@ Use `boldkit split` to run QC, open/closed-world partitioning, taxdump pruning, 
   -outdir libraries
 ```
 
-See wiki [Usage](https://github.com/Doomsbay/boldkit/wiki/Usage) for full split flags, output layout, and workflow variants.
+Run `boldkit split -help` for the full flag list; the output layout is described below.
 
 ## Stable split outputs
 Each `split` run produces the following artifacts; downstream tools can rely on these names and semantics:
@@ -117,7 +112,7 @@ The Go `package` command and `pipeline -package` check release output paths befo
 Ranks: `kingdom -> phylum -> class -> order -> family -> subfamily -> tribe -> genus -> species`
 - Missing intermediate ranks are skipped.
 - If genus exists but species is missing, species is filled as `Genus sp. BIN`; without a BIN the record stays at genus (`-processid-fallback` restores the older `Genus sp. PROCESSID` filler).
-- Optional extraction curation (`bioscan-5m`) is available; see wiki for rules and processing details.
+- Optional extraction curation (`-curate-protocol bioscan-5m`) is available.
 - Records without genus attach to the deepest available rank.
 - No artificial “Unidentified” taxa are created.
 - Each sequence is attached as a leaf using its processid.
