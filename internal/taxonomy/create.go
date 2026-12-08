@@ -1,6 +1,9 @@
 // Taxdump creation ported from TaxonKit create-taxdump (v0.20.0) so that TaxIDs
 // stay identical: Shen W, Ren H (2021) TaxonKit: a practical and efficient NCBI
 // taxonomy toolkit. J Genet Genomics 48(9):844-850, doi:10.1016/j.jgg.2021.03.006.
+// One deliberate difference: a taxon is the same node only under the same parent
+// node, whereas TaxonKit compares parent names, which merges same-named species
+// under homonymous genera from different kingdoms.
 // The ported logic is covered by TaxonKit's license:
 //
 // The MIT License (MIT)
@@ -54,7 +57,6 @@ type taxdumpTree struct {
 	rank      map[uint32]uint8
 	name      map[uint32]string
 	key       map[uint32]string
-	prev      int
 }
 
 type taxdumpRows struct {
@@ -111,15 +113,13 @@ func buildTaxdumpTree(inputPath string) (*taxdumpTree, *taxdumpRows, error) {
 		key:    make(map[uint32]string, 1<<16),
 	}
 	rows := &taxdumpRows{}
-	var ids []uint32
 	err := scanTaxdumpInput(inputPath, func(header []string) error {
 		for _, v := range header[:taxdumpAccessionField-1] {
 			tree.rankNames = append(tree.rankNames, strings.ToLower(v))
 		}
-		ids = make([]uint32, len(tree.rankNames))
 		return nil
 	}, func(_ int, items []string) error {
-		rows.leaf = append(rows.leaf, tree.add(items[:taxdumpAccessionField-1], ids))
+		rows.leaf = append(rows.leaf, tree.add(items[:taxdumpAccessionField-1]))
 		rows.accHash = append(rows.accHash, xxhash.Sum64String(items[taxdumpAccessionField-1]))
 		return nil
 	})
@@ -129,64 +129,43 @@ func buildTaxdumpTree(inputPath string) (*taxdumpTree, *taxdumpRows, error) {
 	return tree, rows, nil
 }
 
-func (t *taxdumpTree) add(names []string, ids []uint32) uint32 {
-	for j, name := range names {
-		ids[j] = 0
-		if _, null := taxdumpNulls[name]; !null {
-			ids[j] = uint32(xxhash.Sum64String(t.rankNames[j]+strings.ToLower(name)) & 0x7fffffff)
+func (t *taxdumpTree) add(names []string) uint32 {
+	parent := uint32(1)
+	for i, name := range names {
+		if name == "" {
+			continue
 		}
-	}
-	var leaf uint32
-	first := true
-	for i := len(ids) - 1; i >= 0; i-- {
-		taxid := ids[i]
+		if _, null := taxdumpNulls[name]; null {
+			continue
+		}
+		taxid := uint32(xxhash.Sum64String(t.rankNames[i]+strings.ToLower(name)) & 0x7fffffff)
+		if taxid == 0 {
+			continue
+		}
 		if taxid == 1 {
 			taxid = 2
 		}
-		if taxid == 0 || names[i] == "" {
-			continue
-		}
-		key := t.rankNames[i] + names[i]
+		key := t.rankNames[i] + name
 		for {
-			reassign := false
-			if old, ok := t.key[taxid]; ok {
-				if old != key {
-					reassign = true
-				} else if i > 0 {
-					j := i - 1
-					for ; j >= 0; j-- {
-						if names[j] != "" && ids[j] != 0 {
-							break
-						}
-					}
-					if j >= 0 && t.parent[taxid] != ids[j] && t.key[t.parent[taxid]] != t.rankNames[j]+names[j] {
-						reassign = true
-					}
-				}
-			} else {
+			old, ok := t.key[taxid]
+			if !ok {
 				t.key[taxid] = key
-				t.name[taxid] = names[i]
-			}
-			if _, ok := t.rank[taxid]; !ok {
+				t.name[taxid] = name
 				t.rank[taxid] = uint8(i)
+				t.parent[taxid] = parent
+				break
 			}
-			if !reassign {
+			if old == key && t.parent[taxid] == parent {
 				break
 			}
 			taxid++
-			ids[i] = taxid
 		}
-		if first {
-			leaf = taxid
-			t.prev = i
-			first = false
-			continue
-		}
-		t.parent[ids[t.prev]] = taxid
-		t.prev = i
+		parent = taxid
 	}
-	t.parent[ids[t.prev]] = 1
-	return leaf
+	if parent == 1 {
+		return 0
+	}
+	return parent
 }
 
 func (t *taxdumpTree) sortedTaxids() []uint32 {
