@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [v0.12.0]
+
+Verified against v0.11.0 on a 600,000-record subset of the 27-Mar-2026 snapshot: `pipeline`, curated `extract`, `split`, `classify` and `package` outputs are byte-identical. Breaking changes to the command line only: the bash pipeline is removed, `extract`, `markers` and `pipeline` require `-input`, and `package` requires `-snapshot-id` and keeps its inputs unless `-move` is given. The code layout changed (`cmd/boldkit`, `internal/cli`); `go install github.com/Doomsbay/BoldKit/cmd/boldkit@latest` replaces the old `./boldkit` path.
+
 ### Changed
 - **`package` leaves its inputs in place and requires `-snapshot-id`.** `-move` now defaults to false, so the taxonomy TSV, taxdump and marker directories are kept after packaging; `-move` restores the old behaviour of removing them. Without `-snapshot-id` the snapshot ID was taken from the taxonomy file name, producing release names such as `bold-taxdump.taxonkit_input.tar.gz`; leaving it out now fails before any work. `pipeline -package` is unchanged: it still takes the ID from `-input` and removes the generated folders.
 - **`extract`, `markers` and `pipeline` require `-input`.** The default was the literal pattern `BOLD_Public.*/BOLD_Public.*.tsv`, which was never expanded, so leaving out `-input` failed with an error about a file that cannot exist (and could never pick up a Parquet snapshot). Leaving it out now fails at once with a message asking for the snapshot path, before anything is read or written.
