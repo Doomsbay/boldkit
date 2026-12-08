@@ -6,10 +6,10 @@ LDFLAGS  := -ldflags "-X main.version=$(VERSION)"
 
 build:
 	@mkdir -p dist
-	go build $(LDFLAGS) -o $(BIN) ./boldkit
+	go build $(LDFLAGS) -o $(BIN) ./cmd/boldkit
 
 install:
-	go install $(LDFLAGS) ./boldkit
+	go install $(LDFLAGS) ./cmd/boldkit
 
 test:
 	go test -race -count=1 ./...
