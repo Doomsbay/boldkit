@@ -262,3 +262,36 @@ func TestBINMajorityFailedAuditWriteKeepsPreviousFiles(t *testing.T) {
 		}
 	}
 }
+
+func runBINMajorityExtract(t *testing.T, rows ...string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	input := filepath.Join(tmp, "input.tsv")
+	output := filepath.Join(tmp, "output.tsv")
+	header := "processid\tbin_uri\tkingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies"
+	if err := os.WriteFile(input, []byte(strings.Join(append([]string{header}, rows...), "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBINMajority}.Normalized()); err != nil {
+		t.Fatalf("BuildTaxonkit failed: %v", err)
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatalf("read output: %v", err)
+	}
+	return string(data)
+}
+
+func TestBINMajorityPlaceholderFirstWordIsNotAGenus(t *testing.T) {
+	got := runBINMajorityExtract(t,
+		"P1\tBOLD:MOS1\tAnimalia\tArthropoda\tInsecta\tDiptera\tCulicidae\t\t\tAedes\tAedes vexans",
+		"P2\tBOLD:MOS1\tAnimalia\tArthropoda\tInsecta\tDiptera\tCulicidae\t\t\t\tCulicidae sp.",
+		"P3\tBOLD:MOS2\tAnimalia\tArthropoda\tInsecta\tDiptera\tCulicidae\t\t\t\tCulicidae sp.",
+	)
+	if !strings.Contains(got, "\tCulicidae\t\t\tAedes\tAedes vexans\tP2\n") {
+		t.Fatalf("P2 should take its BIN's species instead of a family-named genus, got:\n%s", got)
+	}
+	if !strings.Contains(got, "\tCulicidae\t\t\t\t\tP3\n") {
+		t.Fatalf("P3 should stay at family level, got:\n%s", got)
+	}
+}

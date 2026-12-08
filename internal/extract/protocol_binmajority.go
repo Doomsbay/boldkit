@@ -174,13 +174,6 @@ func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
 		ruleSet[ruleGenusSpeciesMismatchDemote] = struct{}{}
 
 	case binMajoritySpeciesOpen, binMajoritySpeciesEmpty:
-		if genus == "" {
-			genus = binMajorityInferGenus(speciesInfo.Normalized)
-			if genus != "" {
-				ruleSet[ruleGenusInferred] = struct{}{}
-			}
-		}
-
 		if hasBinCanonical && (genus == "" || strings.EqualFold(genus, binInfo.Genus)) {
 			genus = binInfo.Genus
 			species = binInfo.Canonical

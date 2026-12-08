@@ -157,25 +157,6 @@ func binMajorityParseSpecies(species string) binMajoritySpeciesInfo {
 	}
 }
 
-func binMajorityInferGenus(species string) string {
-	species = binMajorityNormalizeLabel(species)
-	if species == "" {
-		return ""
-	}
-	parts := strings.Fields(species)
-	if len(parts) == 0 {
-		return ""
-	}
-	head := parts[0]
-	if binMajorityIsOpenMarker(head) {
-		return ""
-	}
-	if binMajorityIsGenusToken(head) {
-		return head
-	}
-	return ""
-}
-
 func binMajorityProvisionalSpecies(genus, binURI string) string {
 	genus = binMajorityNormalizeLabel(genus)
 	binURI = binMajorityNormalizeLabel(binURI)

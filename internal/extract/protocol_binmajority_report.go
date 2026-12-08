@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	binMajorityRulesetVersion = "bin-majority.v1"
+	binMajorityRulesetVersion = "bin-majority.v2"
 
 	rulePlaceholderNormalize       = "placeholder_normalize"
 	ruleSubfamilyFill              = "subfamily_fill_from_family_tribe"
 	ruleEpithetOnlyFix             = "species_epithet_only_fix"
 	ruleGenusFromResolved          = "genus_from_resolved_species"
-	ruleGenusInferred              = "genus_inferred_from_species"
 	ruleBinCanonicalAdopt          = "bin_canonical_species_adopt"
 	ruleGenusSpeciesMismatchDemote = "genus_species_mismatch_demote"
 	ruleOpenToBinProvisional       = "open_or_empty_to_bin_provisional"
@@ -35,7 +34,6 @@ type binMajorityCurationStats struct {
 	SubfamilyFilled            int `json:"subfamily_fill_from_family_tribe"`
 	EpithetOnlyFixed           int `json:"species_epithet_only_fix"`
 	GenusFromResolved          int `json:"genus_from_resolved_species"`
-	GenusInferred              int `json:"genus_inferred_from_species"`
 	BinCanonicalAdopted        int `json:"bin_canonical_species_adopt"`
 	GenusSpeciesMismatchDemote int `json:"genus_species_mismatch_demote"`
 	OpenToBinProvisional       int `json:"open_or_empty_to_bin_provisional"`
@@ -54,8 +52,6 @@ func (s *binMajorityCurationStats) addRules(ruleSet map[string]struct{}) {
 			s.EpithetOnlyFixed++
 		case ruleGenusFromResolved:
 			s.GenusFromResolved++
-		case ruleGenusInferred:
-			s.GenusInferred++
 		case ruleBinCanonicalAdopt:
 			s.BinCanonicalAdopted++
 		case ruleGenusSpeciesMismatchDemote:

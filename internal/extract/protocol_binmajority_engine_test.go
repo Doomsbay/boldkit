@@ -61,24 +61,6 @@ func TestBINMajorityProvisionalSpeciesNoProcessIDFallback(t *testing.T) {
 	}
 }
 
-func TestBINMajorityInferGenus(t *testing.T) {
-	tests := []struct {
-		species string
-		want    string
-	}{
-		{species: "Homo sp. BOLD:AAA0001", want: "Homo"},
-		{species: "Homo sapiens", want: "Homo"},
-		{species: "cf. sapiens", want: ""},
-		{species: "", want: ""},
-	}
-	for _, tc := range tests {
-		got := binMajorityInferGenus(tc.species)
-		if got != tc.want {
-			t.Fatalf("binMajorityInferGenus(%q)=%q want %q", tc.species, got, tc.want)
-		}
-	}
-}
-
 func TestBINMajorityBinSpeciesResolverCanonical(t *testing.T) {
 	resolver := newBinMajorityBinSpeciesResolver()
 
