@@ -45,6 +45,7 @@ type splitStats struct {
 	ConflictRecords  int `json:"conflict_records"`
 
 	PlaceholderRecords int `json:"placeholder_records"`
+	NonUniqueRecords   int `json:"nonunique_placeholder_records"`
 
 	ForcedSeenClasses    int `json:"forced_seen_classes"`
 	ForcedHeldoutClasses int `json:"forced_heldout_classes"`
@@ -254,6 +255,7 @@ func collectFastaIDs(input string, allowDuplicates bool) (map[string]struct{}, e
 
 type processLabels struct {
 	labels      map[string]string
+	genera      map[string]string
 	invalid     map[string]struct{}
 	placeholder int
 }
@@ -273,6 +275,7 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 	idxSpecies := -1
 	idxGenus := -1
 	labels := make(map[string]string, len(wantedIDs))
+	genera := make(map[string]string, len(wantedIDs))
 	invalid := make(map[string]struct{})
 	placeholder := 0
 	found := 0
@@ -320,6 +323,9 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 			return fmt.Errorf("line %d: processid %s maps to multiple labels (%s, %s)", row.Line, pid, prev, label)
 		}
 		labels[pid] = label
+		if genus != "" && !util.IsNull([]byte(genus)) {
+			genera[pid] = genus
+		}
 		found++
 		return nil
 	})
@@ -345,7 +351,7 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 	if placeholder > 0 {
 		util.Logf("split: %d placeholder-species records moved to %s (policy %s)", placeholder, bucketPretrain, placeholderPolicy)
 	}
-	return &processLabels{labels: labels, invalid: invalid, placeholder: placeholder}, nil
+	return &processLabels{labels: labels, genera: genera, invalid: invalid, placeholder: placeholder}, nil
 }
 
 var partitionBuckets = []string{bucketSeenTrain, bucketSeenVal, bucketSeenTest, bucketUnseenTest, bucketUnseenVal, bucketUnseenKeys, bucketHeldout, bucketPretrain}
