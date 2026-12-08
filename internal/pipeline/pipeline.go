@@ -33,24 +33,29 @@ type Config struct {
 
 func Run(cfg Config) error {
 	util.Logf("Input format: %s", boldio.InputFormat(cfg.Input))
+	rerun := cfg.Force
 	util.Logf("Extract taxonomy -> %s", cfg.TaxonkitOut)
-	if boldio.FileExists(cfg.TaxonkitOut) && !cfg.Force {
+	if boldio.FileExists(cfg.TaxonkitOut) && !rerun {
 		util.Logf("taxonkit TSV exists, skipping (use --force to overwrite): %s", cfg.TaxonkitOut)
 	} else {
 		if _, err := extract.BuildTaxonkit(cfg.Input, cfg.TaxonkitOut, cfg.ReportEvery, cfg.TotalRows, cfg.Extract); err != nil {
 			return fmt.Errorf("build taxonkit TSV: %w", err)
 		}
+		rerun = true
 	}
 
 	util.Logf("Build taxdump -> %s", cfg.TaxdumpDir)
-	if !cfg.Force && taxdumpExists(cfg.TaxdumpDir) {
+	if taxdumpExists(cfg.TaxdumpDir) && !rerun {
 		util.Logf("taxdump exists, skipping (use --force to overwrite): %s", cfg.TaxdumpDir)
-	} else if err := taxonomy.CreateTaxdump(cfg.TaxonkitOut, cfg.TaxdumpDir); err != nil {
-		return fmt.Errorf("create taxdump: %w", err)
+	} else {
+		if err := taxonomy.CreateTaxdump(cfg.TaxonkitOut, cfg.TaxdumpDir); err != nil {
+			return fmt.Errorf("create taxdump: %w", err)
+		}
+		rerun = true
 	}
 
 	util.Logf("Build marker FASTAs -> %s", cfg.MarkerDir)
-	selected, skipMarkers, err := markers.SelectMissing(cfg.MarkerDir, cfg.Selected, cfg.Force)
+	selected, skipMarkers, err := markers.SelectMissing(cfg.MarkerDir, cfg.Selected, rerun)
 	if err != nil {
 		return fmt.Errorf("check marker outputs: %w", err)
 	}

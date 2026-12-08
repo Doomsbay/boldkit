@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- **`pipeline` rebuilds every later step once a step is rebuilt.** Steps were skipped whenever their output existed, so deleting `taxonkit_input.tsv` to re-extract (for example from a new snapshot or with another curation protocol) left the old taxdump and marker FASTAs in place, and the release paired a new taxonomy with an old taxdump. Now a rebuilt taxonomy TSV forces the taxdump and marker FASTAs to be rebuilt, and a rebuilt taxdump forces the marker FASTAs.
 - **`pipeline` builds the taxdump itself; TaxonKit is no longer required.** The taxdump step is a Go port of TaxonKit's `create-taxdump` (Shen & Ren 2021, doi:10.1016/j.jgg.2021.03.006), so `nodes.dmp`, `names.dmp`, `taxid.map`, `merged.dmp` and `delnodes.dmp` are byte-identical to TaxonKit 0.20.0 output and TaxIDs do not change; this was checked on the first and last 8 million records of the 27-Mar-2026 snapshot. On the full snapshot (23 million records) the step takes about a minute and 1.6 GB of memory, where TaxonKit needed about 17 GB. The `-taxonkit-bin` flag is removed.
 - The taxdump step now replaces only the taxdump files in `-taxdump-dir`. TaxonKit deleted the whole directory before writing, so any other file kept there was lost. The files are written atomically and `taxid.map` last, so an interrupted run is rebuilt on the next `pipeline` run instead of being taken for a finished taxdump.
 
