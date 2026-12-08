@@ -372,7 +372,7 @@ var protaxCSVRanks = []string{"phylum", "class", "order", "family", "genus", "sp
 func lineageForPolicy(policy string, lineage map[string]string) (map[string]string, bool) {
 	switch policy {
 	case boldtaxonomy.PlaceholderPolicyGenus:
-		if boldtaxonomy.IsPlaceholderSpecies(lineage["species"]) {
+		if boldtaxonomy.IsPlaceholderSpecies(lineage["genus"], lineage["species"]) {
 			suppressed := make(map[string]string, len(lineage))
 			for rank, name := range lineage {
 				suppressed[rank] = name
@@ -381,7 +381,7 @@ func lineageForPolicy(policy string, lineage map[string]string) (map[string]stri
 			return suppressed, true
 		}
 	case boldtaxonomy.PlaceholderPolicyExclude:
-		if boldtaxonomy.IsPlaceholderSpecies(lineage["species"]) {
+		if boldtaxonomy.IsPlaceholderSpecies(lineage["genus"], lineage["species"]) {
 			return nil, false
 		}
 	}

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Placeholder species are detected with the BIOSCAN-5M rules** (Gharaee et al. 2024) wherever `-placeholder-policy genus` or `exclude` applies (`extract`, `pipeline`, `format`, `classify`, `split`). A species label is a placeholder when it is a non-unique name (a bare `Genus sp.`/`spp.`, or a `cf.`/`aff.`/`nr.` name), or when it matches the paper's rule for undescribed species: it starts with a lowercase letter, contains a period, a digit, an underscore or question mark, or an uppercase letter after the first character, mentions Malaise, or uses the paper's `sp.`/`aff.`/`gen.`/`n. sp.` markers; a placeholder genus (lowercase or Malaise names) also counts. Previously only names with an `sp`, `cf` or `aff` word were detected. On the 27-Mar-2026 snapshot every name the old rule detected is still detected, and 63,611 more names (634,125 records) are, such as `Microplitis jft25` or `Cotesia Whitfield26`. The default policy `keep` does not use the detector, so default output is unchanged.
+
 ## [v0.10.0]
 
 Verified against v0.9.0 on the 27-Mar-2026 snapshot: every output difference is one described below. Breaking changes: `extract` no longer fills a species from the process ID by default (`-processid-fallback` restores it), the `bioscan-5m` curation protocol is renamed `bin-majority`, and `bin-majority` curated labels change.

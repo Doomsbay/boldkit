@@ -271,6 +271,7 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 	headerSeen := false
 	idxProcess := -1
 	idxSpecies := -1
+	idxGenus := -1
 	labels := make(map[string]string, len(wantedIDs))
 	invalid := make(map[string]struct{})
 	placeholder := 0
@@ -281,6 +282,7 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 			headerSeen = true
 			idxProcess = util.IndexOfBytes(row.Fields, "processid")
 			idxSpecies = util.IndexOfBytes(row.Fields, "species")
+			idxGenus = util.IndexOfBytes(row.Fields, "genus")
 			if idxProcess < 0 || idxSpecies < 0 {
 				return fmt.Errorf("required headers missing in taxonkit input (need processid, species)")
 			}
@@ -304,7 +306,11 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 			invalid[pid] = struct{}{}
 			return nil
 		}
-		if placeholderPolicy != boldtaxonomy.PlaceholderPolicyKeep && boldtaxonomy.IsPlaceholderSpecies(species) {
+		genus := ""
+		if idxGenus >= 0 && idxGenus < len(row.Fields) {
+			genus = strings.TrimSpace(string(row.Fields[idxGenus]))
+		}
+		if placeholderPolicy != boldtaxonomy.PlaceholderPolicyKeep && boldtaxonomy.IsPlaceholderSpecies(genus, species) {
 			invalid[pid] = struct{}{}
 			placeholder++
 			return nil

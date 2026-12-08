@@ -111,7 +111,7 @@ func BuildTaxonkit(inputPath, outputPath string, reportEvery, totalRows int, cur
 		}
 
 		placeholderDropped := false
-		if boldtaxonomy.IsPlaceholderSpecies(record.Species) {
+		if boldtaxonomy.IsPlaceholderSpecies(record.Genus, record.Species) {
 			switch curationCfg.PlaceholderPolicy {
 			case boldtaxonomy.PlaceholderPolicyGenus:
 				if record.Genus == "" {
