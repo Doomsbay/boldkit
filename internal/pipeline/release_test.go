@@ -166,9 +166,12 @@ func TestPackageReleaseRejectsMissingInputsBeforeAnyWork(t *testing.T) {
 
 func TestPackageReleasePartWayFailureKeepsInputsForRerun(t *testing.T) {
 	cfg := newPackageFixture(t, false)
-	poison := filepath.Join(cfg.MarkerDir, "dangling")
-	if err := os.Symlink(filepath.Join(cfg.TaxdumpDir, "missing"), poison); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+	if os.Geteuid() == 0 {
+		t.Skip("root can read unreadable files")
+	}
+	poison := filepath.Join(cfg.MarkerDir, "unreadable.txt")
+	if err := os.WriteFile(poison, []byte("x"), 0o000); err != nil {
+		t.Fatal(err)
 	}
 
 	err := PackageRelease(cfg)

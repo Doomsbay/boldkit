@@ -31,6 +31,7 @@ func PackageDirGzip(srcDir, destTarGz string, force bool) error {
 	tw := tar.NewWriter(gzw)
 
 	base := filepath.Base(srcDir)
+	skipped := 0
 	if err := filepath.Walk(srcDir, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -42,7 +43,18 @@ func PackageDirGzip(srcDir, destTarGz string, force bool) error {
 		if rel == "." {
 			return nil
 		}
-		hdr, err := tar.FileInfoHeader(info, "")
+		link := ""
+		switch mode := info.Mode(); {
+		case mode.IsDir(), mode.IsRegular():
+		case mode&os.ModeSymlink != 0:
+			if link, err = os.Readlink(path); err != nil {
+				return err
+			}
+		default:
+			skipped++
+			return nil
+		}
+		hdr, err := tar.FileInfoHeader(info, link)
 		if err != nil {
 			return err
 		}
@@ -50,7 +62,7 @@ func PackageDirGzip(srcDir, destTarGz string, force bool) error {
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		if info.IsDir() {
+		if !info.Mode().IsRegular() {
 			return nil
 		}
 		in, err := os.Open(path)
@@ -76,5 +88,11 @@ func PackageDirGzip(srcDir, destTarGz string, force bool) error {
 		out.Abort()
 		return err
 	}
-	return out.Commit()
+	if err := out.Commit(); err != nil {
+		return err
+	}
+	if skipped > 0 {
+		fmt.Fprintf(os.Stderr, "[boldkit] archive %s: skipped %d entries that are not regular files, directories or symlinks\n", destTarGz, skipped)
+	}
+	return nil
 }
