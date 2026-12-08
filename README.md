@@ -14,8 +14,7 @@ Build NCBI-style taxonomy databases and marker-specific FASTA reference sets fro
 - For full command/flag details, run `boldkit <command> -help`.
 
 ## Requirements
-- The `boldkit` binary: download a release or build from source with Go 1.24.9 or newer (`make build` writes `dist/boldkit`).
-- TaxonKit (>= 0.16) on `PATH` (or `-taxonkit-bin`) for taxdump generation.
+- The `boldkit` binary: download a release or build from source with Go 1.24.9 or newer (`make build` writes `dist/boldkit`). Nothing else is needed.
 
 ## Quick start
 ```bash
@@ -35,11 +34,13 @@ This README, `boldkit <command> -help` and the [CHANGELOG](CHANGELOG.md) are the
 ## Pipeline workflow
 `boldkit pipeline` runs:
 1) Extract taxonomy to `taxonkit_input.tsv` (`boldkit extract`).
-2) Build the taxdump with TaxonKit (`nodes.dmp`, `names.dmp`, `taxid.map`).
+2) Build the taxdump (`nodes.dmp`, `names.dmp`, `taxid.map`, plus empty `merged.dmp` and `delnodes.dmp`).
 3) Build marker FASTAs (`marker_fastas/*.fasta.gz`, `boldkit markers`).
 4) With `-package`: release archives, `releases/manifest.json` (unless `-skip-manifest`) and `releases/SHA256SUMS.txt` (unless `-skip-checksums`), as `boldkit package` does.
 
 Each step is skipped when its output already exists; `-force` rebuilds.
+
+The taxdump is built with the algorithm of TaxonKit's `create-taxdump` (Shen & Ren 2021, *TaxonKit: a practical and efficient NCBI taxonomy toolkit*, J Genet Genomics 48:844–850, doi:[10.1016/j.jgg.2021.03.006](https://doi.org/10.1016/j.jgg.2021.03.006)), ported to Go so that TaxIDs are identical to those TaxonKit assigns. A TaxID is a hash of the rank and the lowercased name; a taxon whose name already exists at the same rank under a differently named parent (such as the brown-alga and trematode genera *Alaria*) gets its own TaxID. Please cite TaxonKit when you publish work that uses BoldKit taxdumps.
 
 For `boldkit markers` and `boldkit pipeline`, an explicit `-markers COI-5P,MATK` selection builds only markers whose FASTAs are missing. Existing `.fasta` or `.fasta.gz` files are recognized case-insensitively and preserved; use `-force` to rebuild the selected markers. For example, `boldkit markers -input snapshot.tsv -outdir marker_fastas -markers MATK` adds MATK even when COI-5P already exists. With no marker selection, the existing directory-wide skip behavior still applies.
 

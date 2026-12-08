@@ -18,7 +18,6 @@ func runPipeline(args []string) {
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Output taxdump directory")
 	markerDir := fs.String("marker-dir", "marker_fastas", "Output marker FASTA directory")
 	releaseDir := fs.String("releases-dir", "releases", "Release artifacts directory")
-	taxonkitBin := fs.String("taxonkit-bin", "", "Path to taxonkit binary (default: search PATH)")
 	progressOn := fs.Bool("progress", true, "Show progress bar")
 	noGzip := fs.Bool("no-gzip", false, "Disable gzip for marker FASTAs")
 	markersFilter := fs.String("markers", "", "Comma-separated marker codes to build (empty = all, case-insensitive)")
@@ -71,7 +70,6 @@ func runPipeline(args []string) {
 		TaxdumpDir:    *taxdumpDir,
 		MarkerDir:     *markerDir,
 		ReleaseDir:    *releaseDir,
-		TaxonkitBin:   *taxonkitBin,
 		ReportEvery:   reportEvery,
 		TotalRows:     totalRows,
 		Workers:       *workers,

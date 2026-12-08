@@ -1,15 +1,13 @@
 package pipeline
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/Doomsbay/BoldKit/internal/extract"
 	boldio "github.com/Doomsbay/BoldKit/internal/io"
 	"github.com/Doomsbay/BoldKit/internal/markers"
+	"github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
@@ -19,7 +17,6 @@ type Config struct {
 	TaxdumpDir    string
 	MarkerDir     string
 	ReleaseDir    string
-	TaxonkitBin   string
 	ReportEvery   int
 	TotalRows     int
 	Workers       int
@@ -46,8 +43,10 @@ func Run(cfg Config) error {
 	}
 
 	util.Logf("Build taxdump -> %s", cfg.TaxdumpDir)
-	if err := taxonkitCreate(cfg.TaxonkitBin, cfg.TaxonkitOut, cfg.TaxdumpDir, cfg.Force); err != nil {
-		return fmt.Errorf("taxonkit create-taxdump: %w", err)
+	if !cfg.Force && taxdumpExists(cfg.TaxdumpDir) {
+		util.Logf("taxdump exists, skipping (use --force to overwrite): %s", cfg.TaxdumpDir)
+	} else if err := taxonomy.CreateTaxdump(cfg.TaxonkitOut, cfg.TaxdumpDir); err != nil {
+		return fmt.Errorf("create taxdump: %w", err)
 	}
 
 	util.Logf("Build marker FASTAs -> %s", cfg.MarkerDir)
@@ -81,29 +80,11 @@ func Run(cfg Config) error {
 	})
 }
 
-func taxonkitCreate(bin, input, outputDir string, force bool) error {
-	taxonkit := bin
-	if taxonkit == "" {
-		if p, err := exec.LookPath("taxonkit"); err == nil {
-			taxonkit = p
-		} else if p, err := exec.LookPath("taxonkit.exe"); err == nil {
-			taxonkit = p
-		} else {
-			return errors.New("taxonkit not found in PATH (set --taxonkit-bin)")
+func taxdumpExists(dir string) bool {
+	for _, name := range []string{"nodes.dmp", "names.dmp", "taxid.map"} {
+		if !boldio.FileExists(filepath.Join(dir, name)) {
+			return false
 		}
 	}
-
-	if !force && boldio.FileExists(filepath.Join(outputDir, "nodes.dmp")) && boldio.FileExists(filepath.Join(outputDir, "names.dmp")) && boldio.FileExists(filepath.Join(outputDir, "taxid.map")) {
-		util.Logf("taxdump exists, skipping (use --force to overwrite): %s", outputDir)
-		return nil
-	}
-
-	if err := os.MkdirAll(outputDir, 0o755); err != nil {
-		return fmt.Errorf("create taxdump dir: %w", err)
-	}
-
-	cmd := exec.Command(taxonkit, "create-taxdump", input, "-A", "10", "--null", "None,NULL,NA", "-O", outputDir, "--force")
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return true
 }

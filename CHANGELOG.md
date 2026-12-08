@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **`pipeline` builds the taxdump itself; TaxonKit is no longer required.** The taxdump step is a Go port of TaxonKit's `create-taxdump` (Shen & Ren 2021, doi:10.1016/j.jgg.2021.03.006), so `nodes.dmp`, `names.dmp`, `taxid.map`, `merged.dmp` and `delnodes.dmp` are byte-identical to TaxonKit 0.20.0 output and TaxIDs do not change; this was checked on the first and last 8 million records of the 27-Mar-2026 snapshot. On the full snapshot (23 million records) the step takes about a minute and 1.6 GB of memory, where TaxonKit needed about 17 GB. The `-taxonkit-bin` flag is removed.
+- The taxdump step now replaces only the taxdump files in `-taxdump-dir`. TaxonKit deleted the whole directory before writing, so any other file kept there was lost. The files are written atomically and `taxid.map` last, so an interrupted run is rebuilt on the next `pipeline` run instead of being taken for a finished taxdump.
+
 ## [v0.12.0]
 
 Verified against v0.11.0 on a 600,000-record subset of the 27-Mar-2026 snapshot: `pipeline`, curated `extract`, `split`, `classify` and `package` outputs are byte-identical. Breaking changes to the command line only: the bash pipeline is removed, `extract`, `markers` and `pipeline` require `-input`, and `package` requires `-snapshot-id` and keeps its inputs unless `-move` is given. The code layout changed (`cmd/boldkit`, `internal/cli`); `go install github.com/Doomsbay/BoldKit/cmd/boldkit@latest` replaces the old `./boldkit` path.

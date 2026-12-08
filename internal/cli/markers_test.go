@@ -26,7 +26,7 @@ func TestPipelineBuildMissingMarkerSelection(t *testing.T) {
 	writeMarkerFixture(t, input, "ACGT", "TGCA")
 	runMarkers([]string{"-input", input, "-outdir", outDir, "-markers", "COI-5P", "-progress=false", "-workers=2", "-gzip=false"})
 	writeMarkerFixture(t, input, "AAAA", "CCCC")
-	runPipeline([]string{"-input", input, "-taxonkit-output", taxonkitOut, "-taxdump-dir", taxdumpDir, "-taxonkit-bin", filepath.Join(dir, "unused-taxonkit"), "-marker-dir", outDir, "-markers", "coi-5p,matk", "-progress=false", "-workers=2", "-no-gzip"})
+	runPipeline([]string{"-input", input, "-taxonkit-output", taxonkitOut, "-taxdump-dir", taxdumpDir, "-marker-dir", outDir, "-markers", "coi-5p,matk", "-progress=false", "-workers=2", "-no-gzip"})
 	assertMarkerFasta(t, outDir, "COI-5P", false, ">P1\nACGT\n")
 	assertMarkerFasta(t, outDir, "MATK", false, ">P2\nCCCC\n")
 }
