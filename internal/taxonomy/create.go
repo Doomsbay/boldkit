@@ -41,7 +41,7 @@ type taxdumpRows struct {
 }
 
 // CreateTaxdump builds nodes.dmp, names.dmp and taxid.map from a taxonomy TSV
-// whose header names the ranks and whose tenth column is the processid.
+// whose header names nine ranks followed by the processid.
 func CreateTaxdump(inputPath, outDir string) error {
 	tree, rows, err := buildTaxdumpTree(inputPath)
 	if err != nil {
@@ -91,21 +91,14 @@ func buildTaxdumpTree(inputPath string) (*taxdumpTree, *taxdumpRows, error) {
 	rows := &taxdumpRows{}
 	var ids []uint32
 	err := scanTaxdumpInput(inputPath, func(header []string) error {
-		for i, v := range header {
-			if i+1 != taxdumpAccessionField {
-				tree.rankNames = append(tree.rankNames, strings.ToLower(v))
-			}
+		for _, v := range header[:taxdumpAccessionField-1] {
+			tree.rankNames = append(tree.rankNames, strings.ToLower(v))
 		}
 		ids = make([]uint32, len(tree.rankNames))
 		return nil
 	}, func(_ int, items []string) error {
-		acc := items[taxdumpAccessionField-1]
-		names := items[:len(tree.rankNames)]
-		if taxdumpAccessionField < len(items) {
-			names = slices.Delete(slices.Clone(items), taxdumpAccessionField-1, taxdumpAccessionField)
-		}
-		rows.leaf = append(rows.leaf, tree.add(names, ids))
-		rows.accHash = append(rows.accHash, xxhash.Sum64String(acc))
+		rows.leaf = append(rows.leaf, tree.add(items[:taxdumpAccessionField-1], ids))
+		rows.accHash = append(rows.accHash, xxhash.Sum64String(items[taxdumpAccessionField-1]))
 		return nil
 	})
 	if err != nil {
@@ -295,8 +288,8 @@ func scanTaxdumpInput(path string, onHeader func([]string) error, onRow func(int
 		items := strings.Split(line, "\t")
 		if numFields == 0 {
 			numFields = len(items)
-			if numFields < taxdumpAccessionField {
-				return fmt.Errorf("taxonomy input %s: header has %d columns, need the processid in column %d", path, numFields, taxdumpAccessionField)
+			if numFields != taxdumpAccessionField {
+				return fmt.Errorf("taxonomy input %s: header has %d columns, want %d ranks and the processid last", path, numFields, taxdumpAccessionField-1)
 			}
 			if onHeader != nil {
 				if err := onHeader(items); err != nil {
