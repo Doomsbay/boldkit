@@ -67,6 +67,16 @@ func IsNovelSpecies(genus, species string) bool {
 		matchesAny(species, novelRankPatterns)
 }
 
+func openNomenclatureIndex(tokens []string) int {
+	for i, token := range tokens {
+		switch strings.TrimSuffix(token, ".") {
+		case "cf", "aff", "nr":
+			return i
+		}
+	}
+	return -1
+}
+
 func IsNonUniquePlaceholder(species string) bool {
 	tokens := strings.Fields(strings.ToLower(species))
 	if len(tokens) == 0 {
@@ -76,18 +86,15 @@ func IsNonUniquePlaceholder(species string) bool {
 	case "sp", "spp":
 		return true
 	}
-	for _, token := range tokens {
-		switch strings.TrimSuffix(token, ".") {
-		case "cf", "aff", "nr":
-			return true
-		}
-	}
-	return false
+	marker := openNomenclatureIndex(tokens)
+	return marker >= 0 && len(tokens)-marker-1 <= 1
 }
 
 func IsPlaceholderSpecies(genus, species string) bool {
 	if species == "" {
 		return false
 	}
-	return IsNonUniquePlaceholder(species) || IsNovelSpecies(genus, species)
+	return IsNonUniquePlaceholder(species) ||
+		openNomenclatureIndex(strings.Fields(strings.ToLower(species))) >= 0 ||
+		IsNovelSpecies(genus, species)
 }
