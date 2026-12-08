@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-Breaking: `split` uses a new partitioning method and its threshold flags are removed. Libraries split by earlier versions can only be reproduced with those versions.
+## [v0.11.0]
+
+Verified against v0.10.0 on the 27-Mar-2026 snapshot and against the published BIOSCAN-5M split. Breaking changes: `split` uses the BIOSCAN-5M partitioning and its threshold flags are removed, so libraries split by earlier versions can only be reproduced with those versions; `-placeholder-policy genus` and `exclude` detect more placeholder names.
 
 ### Changed
 - **`split` follows the BIOSCAN-5M partitioning** (Gharaee et al. 2024, arXiv:2406.12723, §4.1 and Appendix R), ported from the authors' `bioscan_split.py`; the previous method is removed. The old method made a species *seen* when it had at least 8 records and 2 barcodes and hashed every other species name into *unseen* or *held out*, so "unseen" meant rare species and test sets were sized `ceil(20%)` capped at 25, rules with no published basis. Now every species with a scientific name is seen at any size (single-record species go to training); test sets take whole barcode groups for species with at least 8 records and 2 barcodes (about `4 + (n−8)/4` records, at most 25), then a 5% validation set, as in the paper. Unseen species are placeholder species with at least 8 records whose genus holds a seen species, split into test, 20% validation and key sets; other placeholder species are held out. Records with a non-unique name (a bare `Genus sp.`/`spp.`, or a `cf.`/`aff.`/`nr.` name without an identifier) go to `pretrain`, like unlabelled records. Draws are seeded per species, so splits are deterministic and independent of input order. README "Split method" lists the rules and BoldKit's adaptations. On the published BIOSCAN-5M metadata the port places 5,150,846 of 5,150,850 records in the same set (pretrain, seen, unseen or held out) as the published split, with the published seen train:val:test ratio of 84.2:4.3:11.5. On the 27-Mar-2026 snapshot (COI-5P, default QC, 3,051,369 records):
