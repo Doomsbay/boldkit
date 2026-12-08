@@ -12,16 +12,15 @@ func runPackage(args []string) {
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Input taxdump directory")
 	markerDir := fs.String("marker-dir", "marker_fastas", "Input marker FASTA directory")
 	releaseDir := fs.String("releases-dir", "releases", "Release artifacts directory")
-	snapshot := fs.String("snapshot-id", "", "Snapshot ID suffix for releases")
+	snapshot := fs.String("snapshot-id", "", "Snapshot ID used in release file names, e.g. BOLD_Public.27-Mar-2026 (required)")
 	force := fs.Bool("force", false, "Overwrite existing outputs")
 	skipManifest := fs.Bool("skip-manifest", false, "Skip manifest.json")
 	skipChecksums := fs.Bool("skip-checksums", false, "Skip SHA256SUMS.txt")
-	moveInputs := fs.Bool("move", true, "Move inputs into releases dir before packaging")
+	moveInputs := fs.Bool("move", false, "Remove the inputs after packaging (the gzipped taxonomy TSV is moved into the releases dir)")
 	parseFlags(fs, args)
 
-	snap := *snapshot
-	if snap == "" {
-		snap = snapshotID(*taxonkitOut)
+	if *snapshot == "" {
+		fatalf("-snapshot-id is required: give the BOLD snapshot ID the inputs were built from, e.g. BOLD_Public.27-Mar-2026")
 	}
 
 	if err := pipeline.PackageRelease(pipeline.ReleaseConfig{
@@ -29,7 +28,7 @@ func runPackage(args []string) {
 		MarkerDir:     *markerDir,
 		TaxonkitOut:   *taxonkitOut,
 		ReleaseDir:    *releaseDir,
-		Snapshot:      snap,
+		Snapshot:      *snapshot,
 		Version:       appVersion,
 		Force:         *force,
 		SkipManifest:  *skipManifest,

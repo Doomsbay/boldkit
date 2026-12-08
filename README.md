@@ -110,7 +110,7 @@ releases/
   manifest.json
   SHA256SUMS.txt
 ```
-When `-package` is set on `pipeline`, the generated folders are moved under `releases/` before compression and removed after packaging completes.
+When `-package` is set on `pipeline`, the generated folders are removed after packaging completes. `boldkit package` packages existing outputs and leaves them in place unless `-move` is given; it requires `-snapshot-id` (for example `-snapshot-id BOLD_Public.27-Mar-2026`), which names the release files.
 
 The Go `package` command and `pipeline -package` check release output paths before moving inputs. Existing archives, taxonomy gzip files, or enabled manifest/checksum outputs cause an error; use `-force` to rebuild them from the current inputs. Source files stay in place when this check rejects an existing output.
 
