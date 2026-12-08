@@ -23,6 +23,12 @@ func parseFlags(fs *flag.FlagSet, args []string) {
 	}
 }
 
+func requireInput(input string) {
+	if input == "" {
+		fatalf("-input is required: give the BOLD snapshot path (TSV, TSV.gz or Parquet)")
+	}
+}
+
 func snapshotID(inputPath string) string {
 	base := filepath.Base(inputPath)
 	if strings.HasSuffix(base, ".parquet") {

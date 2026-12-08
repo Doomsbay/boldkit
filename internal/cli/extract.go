@@ -12,7 +12,7 @@ import (
 
 func runExtract(args []string) {
 	fs := flag.NewFlagSet("extract", flag.ContinueOnError)
-	input := fs.String("input", "BOLD_Public.*/BOLD_Public.*.tsv", "BOLD input file (TSV or Parquet)")
+	input := fs.String("input", "", "BOLD snapshot (TSV, TSV.gz or Parquet; required)")
 	output := fs.String("output", "taxonkit_input.tsv", "Output taxonkit input TSV")
 	curateProtocol := fs.String("curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bin-majority)")
 	curateReport := fs.String("curate-report", "", "Optional extraction curation JSON report path")
@@ -22,6 +22,7 @@ func runExtract(args []string) {
 	progressOn := fs.Bool("progress", true, "Show progress bar")
 	force := fs.Bool("force", false, "Overwrite existing outputs")
 	parseFlags(fs, args)
+	requireInput(*input)
 	curationCfg := extract.CurationConfig{
 		Protocol:          *curateProtocol,
 		ReportPath:        *curateReport,

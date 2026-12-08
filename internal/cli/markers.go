@@ -12,7 +12,7 @@ import (
 
 func runMarkers(args []string) {
 	fs := flag.NewFlagSet("markers", flag.ContinueOnError)
-	input := fs.String("input", "BOLD_Public.*/BOLD_Public.*.tsv", "BOLD input file (TSV or Parquet)")
+	input := fs.String("input", "", "BOLD snapshot (TSV, TSV.gz or Parquet; required)")
 	outDir := fs.String("outdir", "marker_fastas", "Output directory for marker FASTAs")
 	markersFilter := fs.String("markers", "", "Comma-separated marker codes to build (empty = all, case-insensitive)")
 	progressOn := fs.Bool("progress", true, "Show progress bar")
@@ -20,6 +20,7 @@ func runMarkers(args []string) {
 	force := fs.Bool("force", false, "Overwrite existing outputs")
 	workers := fs.Int("workers", runtime.GOMAXPROCS(0), "Parser worker goroutines (<=0 defaults to GOMAXPROCS)")
 	parseFlags(fs, args)
+	requireInput(*input)
 
 	selected := markers.ParseSelection(*markersFilter)
 

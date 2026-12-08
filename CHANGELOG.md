@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **`extract`, `markers` and `pipeline` require `-input`.** The default was the literal pattern `BOLD_Public.*/BOLD_Public.*.tsv`, which was never expanded, so leaving out `-input` failed with an error about a file that cannot exist (and could never pick up a Parquet snapshot). Leaving it out now fails at once with a message asking for the snapshot path, before anything is read or written.
+
 ### Removed
 - **The bash pipeline (`boldkit.sh` and `scripts/01`–`07`) is removed.** The scripts reimplemented `extract` and `markers` in awk, could not read Parquet snapshots or apply curation and placeholder policies, and every change had to be made twice. Use the `boldkit` binary instead: `boldkit pipeline -input <snapshot>` replaces `boldkit.sh --input <snapshot>`, `-package` replaces `--package`, and `boldkit classify` replaces `scripts/07_classifier_pipeline.sh`. Bash, awk and zip are no longer requirements.
 

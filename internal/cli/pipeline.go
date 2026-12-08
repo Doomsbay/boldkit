@@ -13,7 +13,7 @@ import (
 
 func runPipeline(args []string) {
 	fs := flag.NewFlagSet("pipeline", flag.ContinueOnError)
-	input := fs.String("input", "BOLD_Public.*/BOLD_Public.*.tsv", "BOLD input file (TSV or Parquet)")
+	input := fs.String("input", "", "BOLD snapshot (TSV, TSV.gz or Parquet; required)")
 	taxonkitOut := fs.String("taxonkit-output", "taxonkit_input.tsv", "Output taxonkit input TSV")
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Output taxdump directory")
 	markerDir := fs.String("marker-dir", "marker_fastas", "Output marker FASTA directory")
@@ -34,6 +34,7 @@ func runPipeline(args []string) {
 	extractPlaceholder := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling in extract: keep labels verbatim, empty the species and keep the genus (genus), or drop the records (exclude)")
 	extractProcessIDFallback := fs.Bool("processid-fallback", false, "In extract: fill an empty species with Genus sp. <processid> when the record has no BIN; off by default because a processid name is a single-record pseudo-species (ignored with a curation protocol)")
 	parseFlags(fs, args)
+	requireInput(*input)
 	extractCfg := extract.CurationConfig{
 		Protocol:          *extractCurateProtocol,
 		ReportPath:        *extractCurateReport,
