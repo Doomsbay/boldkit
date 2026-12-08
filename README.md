@@ -14,47 +14,32 @@ Build NCBI-style taxonomy databases and marker-specific FASTA reference sets fro
 - For full command/flag details, run `boldkit <command> -help`.
 
 ## Requirements
-- Bash, awk (gawk)
-- TaxonKit (>= 0.16) for taxdump generation
-- zip, gzip
-- sha256sum or shasum (for checksums)
-- Optional: BoldKit Go (download/compile) for faster extraction/markers; see [BoldKit CLI (Go)](#boldkit-cli-go).
+- The `boldkit` binary: download a release or build from source with Go 1.24.9 or newer (`make build` writes `dist/boldkit`).
+- TaxonKit (>= 0.16) on `PATH` (or `-taxonkit-bin`) for taxdump generation.
 
-## Quick start (bash pipeline)
-```bash
-# Use your snapshot path
-bash boldkit.sh --input ./BOLD_Public.*/BOLD_Public.*.tsv
-
-# Add packaging (zips, manifest, checksums)
-bash boldkit.sh \
-  --input ./BOLD_Public.*/BOLD_Public.*.tsv \
-  --package
-```
-Note: BOLD snapshots are very large; processing can take a long time.
-
-## BoldKit CLI (Go)
-If you prefer the Go tools for speed, download or build the BoldKit binary and run `boldkit <command> -help` for commands and parameters. The bash pipeline does not require Go.
-
-Build from source with Go 1.24.9 or newer:
-
+## Quick start
 ```bash
 make build
-./dist/boldkit --help
+
+# Extract taxonomy, build the taxdump and marker FASTAs
+./dist/boldkit pipeline -input BOLD_Public.27-Mar-2026.parquet
+
+# Also package release archives, manifest and checksums
+./dist/boldkit pipeline -input BOLD_Public.27-Mar-2026.parquet -package
 ```
+`-input` accepts a BOLD TSV (`.tsv`, `.tsv.gz`) or Parquet snapshot. BOLD snapshots are very large; processing can take a long time. Run `boldkit <command> -help` for every command's flags.
 
 ## Documentation
 This README, `boldkit <command> -help` and the [CHANGELOG](CHANGELOG.md) are the documentation for BoldKit. The GitHub wiki is temporarily unmaintained: its pages describe earlier releases and may not match current behaviour.
 
 ## Pipeline workflow
-`boldkit.sh` runs:
-1) Extract taxonomy to `taxonkit_input.tsv`.
-2) Build taxdump using taxonkit(`nodes.dmp`, `names.dmp`, `taxid.map`).
-3) Build marker FASTAs (`marker_fastas/*.fasta.gz`).
-4) Package zip archives (when `--package` is set).
-5) Generate `releases/manifest.json` (unless `--skip-manifest`).
-6) Generate `releases/SHA256SUMS.txt` (unless `--skip-checksums`).
+`boldkit pipeline` runs:
+1) Extract taxonomy to `taxonkit_input.tsv` (`boldkit extract`).
+2) Build the taxdump with TaxonKit (`nodes.dmp`, `names.dmp`, `taxid.map`).
+3) Build marker FASTAs (`marker_fastas/*.fasta.gz`, `boldkit markers`).
+4) With `-package`: release archives, `releases/manifest.json` (unless `-skip-manifest`) and `releases/SHA256SUMS.txt` (unless `-skip-checksums`), as `boldkit package` does.
 
-Manual equivalents live in `scripts/01`–`06`.
+Each step is skipped when its output already exists; `-force` rebuilds.
 
 For `boldkit markers` and `boldkit pipeline`, an explicit `-markers COI-5P,MATK` selection builds only markers whose FASTAs are missing. Existing `.fasta` or `.fasta.gz` files are recognized case-insensitively and preserved; use `-force` to rebuild the selected markers. For example, `boldkit markers -input snapshot.tsv -outdir marker_fastas -markers MATK` adds MATK even when COI-5P already exists. With no marker selection, the existing directory-wide skip behavior still applies.
 
@@ -125,7 +110,7 @@ releases/
   manifest.json
   SHA256SUMS.txt
 ```
-When `--package` is set in the Go pipeline, the generated folders are moved under `releases/` before compression and removed after packaging completes.
+When `-package` is set on `pipeline`, the generated folders are moved under `releases/` before compression and removed after packaging completes.
 
 The Go `package` command and `pipeline -package` check release output paths before moving inputs. Existing archives, taxonomy gzip files, or enabled manifest/checksum outputs cause an error; use `-force` to rebuild them from the current inputs. Source files stay in place when this check rejects an existing output.
 

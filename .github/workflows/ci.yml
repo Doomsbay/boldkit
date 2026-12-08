@@ -35,9 +35,7 @@ jobs:
           sudo apt-get install -y shellcheck
 
       - name: Run shellcheck on bash scripts
-        run: |
-          echo "Checking bash scripts..."
-          shellcheck --severity=error boldkit.sh boldkit/package.sh scripts/*.sh
+        run: shellcheck --severity=error boldkit/package.sh
 
   test:
     name: Test
@@ -84,16 +82,6 @@ jobs:
           chmod +x boldkit/package.sh
           bash -n boldkit/package.sh
           echo "package.sh syntax validated"
-
-      - name: Test boldkit.sh script
-        run: |
-          chmod +x boldkit.sh
-          chmod +x scripts/*.sh
-          bash -n boldkit.sh
-          for script in scripts/*.sh; do
-            bash -n "$script"
-            echo "Syntax validated for $script"
-          done
 
   release:
     name: Release

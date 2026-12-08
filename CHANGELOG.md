@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- **The bash pipeline (`boldkit.sh` and `scripts/01`–`07`) is removed.** The scripts reimplemented `extract` and `markers` in awk, could not read Parquet snapshots or apply curation and placeholder policies, and every change had to be made twice. Use the `boldkit` binary instead: `boldkit pipeline -input <snapshot>` replaces `boldkit.sh --input <snapshot>`, `-package` replaces `--package`, and `boldkit classify` replaces `scripts/07_classifier_pipeline.sh`. Bash, awk and zip are no longer requirements.
+
 ## [v0.11.0]
 
 Verified against v0.10.0 on the 27-Mar-2026 snapshot and against the published BIOSCAN-5M split. Breaking changes: `split` uses the BIOSCAN-5M partitioning and its threshold flags are removed, so libraries split by earlier versions can only be reproduced with those versions; `-placeholder-policy genus` and `exclude` detect more placeholder names.
