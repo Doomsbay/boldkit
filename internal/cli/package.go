@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"flag"
@@ -7,7 +7,7 @@ import (
 )
 
 func runPackage(args []string) {
-	fs := flag.NewFlagSet("package", flag.ExitOnError)
+	fs := flag.NewFlagSet("package", flag.ContinueOnError)
 	taxonkitOut := fs.String("taxonkit-output", "taxonkit_input.tsv", "Input taxonkit TSV to include")
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Input taxdump directory")
 	markerDir := fs.String("marker-dir", "marker_fastas", "Input marker FASTA directory")
@@ -17,9 +17,7 @@ func runPackage(args []string) {
 	skipManifest := fs.Bool("skip-manifest", false, "Skip manifest.json")
 	skipChecksums := fs.Bool("skip-checksums", false, "Skip SHA256SUMS.txt")
 	moveInputs := fs.Bool("move", true, "Move inputs into releases dir before packaging")
-	if err := fs.Parse(args); err != nil {
-		fatalf("parse args failed: %v", err)
-	}
+	parseFlags(fs, args)
 
 	snap := *snapshot
 	if snap == "" {

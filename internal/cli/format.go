@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"flag"
@@ -9,7 +9,7 @@ import (
 )
 
 func runFormat(args []string) {
-	fs := flag.NewFlagSet("format", flag.ExitOnError)
+	fs := flag.NewFlagSet("format", flag.ContinueOnError)
 	input := fs.String("input", "", "Input FASTA/FASTA.gz")
 	outDir := fs.String("outdir", "formatted", "Output directory")
 	classifiers := fs.String("classifier", "blast,kraken2,sintax", "Comma-separated classifiers (blast,kraken2,sintax,rdp,idtaxa,protax)")
@@ -19,9 +19,7 @@ func runFormat(args []string) {
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
 	progressOn := fs.Bool("progress", true, "Show progress bar (approximate)")
 	report := fs.String("report", "", "Optional JSON report output path")
-	if err := fs.Parse(args); err != nil {
-		fatalf("parse args failed: %v", err)
-	}
+	parseFlags(fs, args)
 	if *input == "" {
 		fatalf("input is required")
 	}

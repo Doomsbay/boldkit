@@ -3,11 +3,11 @@ package main
 import (
 	"os"
 
-	"github.com/Doomsbay/BoldKit/boldkit/cmd"
+	"github.com/Doomsbay/BoldKit/internal/cli"
 )
 
 var version = "dev"
 
 func main() {
-	cmd.Execute(os.Args[1:], version)
+	cli.Execute(os.Args[1:], version)
 }

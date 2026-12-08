@@ -1,46 +1,69 @@
-package cmd
+package cli
 
 import (
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
-	"github.com/Doomsbay/BoldKit/internal/classify"
 	"github.com/Doomsbay/BoldKit/internal/qc"
+	"github.com/Doomsbay/BoldKit/internal/split"
 	boldtaxonomy "github.com/Doomsbay/BoldKit/internal/taxonomy"
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
-func runClassify(args []string) {
-	fs := flag.NewFlagSet("classify", flag.ExitOnError)
+var removedSplitFlags = []string{"seen-min-records", "seen-min-bins", "test-cap", "test-frac", "val-frac-seen", "val-frac-unseen", "heldout-frac"}
+
+func rejectRemovedSplitFlags(args []string) error {
+	for _, arg := range args {
+		if arg == "--" {
+			return nil
+		}
+		name := strings.TrimLeft(arg, "-")
+		if name == arg {
+			continue
+		}
+		name, _, _ = strings.Cut(name, "=")
+		for _, removed := range removedSplitFlags {
+			if name == removed {
+				return fmt.Errorf("-%s was removed: split now follows the BIOSCAN-5M partitioning rules (Gharaee et al. 2024), which have no tunable thresholds; see README \"Split method\"", removed)
+			}
+		}
+	}
+	return nil
+}
+
+func runSplit(args []string) {
+	if err := rejectRemovedSplitFlags(args); err != nil {
+		fatalf("%v", err)
+	}
+	fs := flag.NewFlagSet("split", flag.ContinueOnError)
 	input := fs.String("input", "", "Input FASTA/FASTA.gz")
-	outDir := fs.String("outdir", "classifier_outputs", "Output directory")
-	classifiers := fs.String("classifier", "blast", "Comma-separated classifiers")
+	outDir := fs.String("outdir", "libraries", "Output directory")
 	markerDir := fs.String("marker-dir", "marker_fastas", "Marker FASTA directory (used when -input is empty)")
 	markers := fs.String("markers", "COI-5P", "Comma-separated markers to process (used when -input is empty)")
+	classifiers := fs.String("classifier", "blast,kraken2,sintax", "Comma-separated classifiers for final reference formatting")
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Taxdump directory with nodes.dmp/names.dmp/taxid.map")
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
+	taxonkitIn := fs.String("taxonkit-input", "taxonkit_input.tsv", "Taxonkit TSV with processid/species labels")
 	requireRanks := fs.String("require-ranks", boldtaxonomy.DefaultRanksCSV(), "Comma-separated ranks required to keep a sequence (empty disables filtering; output lineages always use the standard seven ranks)")
+	var strategy split.SplitStrategy
+	includeSpecies := fs.String("include-species", "", "File listing species forced into the seen set even when their names are placeholders (one name per line); takes precedence over -holdout-species. Every seen species keeps at least one training barcode group")
+	holdoutSpecies := fs.String("holdout-species", "", "File listing species forced into the heldout bucket (one name per line)")
+	runQC := fs.Bool("run-qc", true, "Run QC before splitting")
 	qcMin := fs.Int("qc-min-length", 200, "QC minimum length in ACGT bases")
 	qcMax := fs.Int("qc-max-length", 700, "QC maximum length in ACGT bases")
 	qcMaxN := fs.Int("qc-max-n", 0, "QC maximum N count")
 	qcMaxAmbig := fs.Int("qc-max-ambig", 0, "QC maximum IUPAC ambiguous count")
 	qcMaxInvalid := fs.Int("qc-max-invalid", 0, "QC maximum invalid character count")
 	qcGapPolicy := fs.String("qc-gap-policy", qc.GapPolicyDrop, "QC gap handling: drop records containing gaps, merge across gaps (remove gaps, join flanks), or keep the alignment frame (terminal gaps become N, internal gaps preserved)")
-	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep lineages verbatim (keep), drop the species rank and keep the genus (genus), or drop the records (exclude)")
+	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep placeholder species as unseen/heldout classes (keep, required for unseen buckets), or move placeholder records to pretrain (genus, exclude)")
 	qcDedupe := fs.Bool("qc-dedupe", true, "QC drop duplicate sequences")
 	qcDedupeIDs := fs.Bool("qc-dedupe-ids", true, "QC drop duplicate IDs")
 	qcProgress := fs.Bool("qc-progress", true, "Show QC progress bar (approximate)")
 	formatProgress := fs.Bool("format-progress", true, "Show format progress bar (approximate)")
-	qcOnly := fs.Bool("qc-only", false, "Run QC only (skip classifier formatting)")
-	compress := fs.Bool("compress", false, "Compress classifier output directories (.tar.gz)")
-	force := fs.Bool("force", false, "Overwrite existing archives")
-	if err := fs.Parse(args); err != nil {
-		fatalf("parse args failed: %v", err)
-	}
+	parseFlags(fs, args)
 
 	ranks := util.SplitList(*requireRanks)
 	classifierList := util.SplitList(*classifiers)
@@ -53,16 +76,34 @@ func runClassify(args []string) {
 	if err := boldtaxonomy.ValidatePlaceholderPolicy(*placeholderPolicy); err != nil {
 		fatalf("%v", err)
 	}
+	if *includeSpecies != "" {
+		names, err := readSpeciesList(*includeSpecies)
+		if err != nil {
+			fatalf("read include species list: %v", err)
+		}
+		strategy.IncludeSpecies = names
+	}
+	if *holdoutSpecies != "" {
+		names, err := readSpeciesList(*holdoutSpecies)
+		if err != nil {
+			fatalf("read holdout species list: %v", err)
+		}
+		strategy.HoldoutSpecies = names
+	}
 
 	run := func(input, outDir string) error {
-		return classify.Classify(classify.Config{
+		return split.SplitOne(split.Config{
 			Input:             input,
 			OutDir:            outDir,
-			Classifiers:       classifierList,
+			TaxonkitInput:     *taxonkitIn,
 			Ranks:             ranks,
-			PlaceholderPolicy: *placeholderPolicy,
+			Classifiers:       classifierList,
 			TaxdumpDir:        *taxdumpDir,
 			TaxidMapPath:      *taxidMap,
+			RunQC:             *runQC,
+			FormatProgress:    *formatProgress,
+			Strategy:          strategy,
+			PlaceholderPolicy: *placeholderPolicy,
 			QC: qc.Config{
 				MinLen:     *qcMin,
 				MaxLen:     *qcMax,
@@ -74,10 +115,6 @@ func runClassify(args []string) {
 				DedupeIDs:  *qcDedupeIDs,
 				Progress:   *qcProgress,
 			},
-			QCOnly:         *qcOnly,
-			Compress:       *compress,
-			Force:          *force,
-			FormatProgress: *formatProgress,
 		})
 	}
 
@@ -93,58 +130,28 @@ func runClassify(args []string) {
 			}
 			baseOut := filepath.Join(*outDir, util.SafeTag(marker))
 			if err := run(markerInput, baseOut); err != nil {
-				fatalf("classify %s failed: %v", marker, err)
+				fatalf("split %s failed: %v", marker, err)
 			}
 		}
 		return
 	}
 
 	if err := run(*input, *outDir); err != nil {
-		fatalf("classify failed: %v", err)
+		fatalf("split failed: %v", err)
 	}
 }
 
-func resolveMarkerInput(markerDir, marker string) (string, error) {
-	if markerDir == "" {
-		return "", fmt.Errorf("marker-dir is required")
-	}
-	if marker == "" {
-		return "", fmt.Errorf("marker is empty")
-	}
-	name := util.SanitizeMarkerBytes(nil, []byte(marker))
-	entries, err := os.ReadDir(markerDir)
+func readSpeciesList(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("read marker dir: %w", err)
+		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	var gz, plain []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		filename := strings.TrimSuffix(entry.Name(), ".gz")
-		if !strings.EqualFold(filename, name+".fasta") {
-			continue
-		}
-		if strings.HasSuffix(entry.Name(), ".gz") {
-			gz = append(gz, entry.Name())
-		} else {
-			plain = append(plain, entry.Name())
+	var names []string
+	for _, line := range strings.Split(string(data), "\n") {
+		name := strings.TrimSpace(line)
+		if name != "" {
+			names = append(names, name)
 		}
 	}
-	stems := make(map[string]struct{})
-	for _, f := range append(gz, plain...) {
-		stems[strings.TrimSuffix(strings.TrimSuffix(f, ".gz"), ".fasta")] = struct{}{}
-	}
-	if len(stems) > 1 {
-		files := append(gz, plain...)
-		sort.Strings(files)
-		return "", fmt.Errorf("ambiguous marker files for %q in %s: %s (remove all but one)", marker, markerDir, strings.Join(files, ", "))
-	}
-	if len(gz) > 0 {
-		return filepath.Join(markerDir, gz[0]), nil
-	}
-	if len(plain) > 0 {
-		return filepath.Join(markerDir, plain[0]), nil
-	}
-	return "", fmt.Errorf("marker FASTA not found in %s (looked for %s.fasta or %s.fasta.gz)", markerDir, name, name)
+	return names, nil
 }

@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"flag"
@@ -11,7 +11,7 @@ import (
 )
 
 func runExtract(args []string) {
-	fs := flag.NewFlagSet("extract", flag.ExitOnError)
+	fs := flag.NewFlagSet("extract", flag.ContinueOnError)
 	input := fs.String("input", "BOLD_Public.*/BOLD_Public.*.tsv", "BOLD input file (TSV or Parquet)")
 	output := fs.String("output", "taxonkit_input.tsv", "Output taxonkit input TSV")
 	curateProtocol := fs.String("curate-protocol", extract.ProtocolNone, "Extraction curation profile (none,bin-majority)")
@@ -21,9 +21,7 @@ func runExtract(args []string) {
 	processIDFallback := fs.Bool("processid-fallback", false, "Fill an empty species with Genus sp. <processid> when the record has no BIN; off by default because a processid name is a single-record pseudo-species (ignored with a curation protocol)")
 	progressOn := fs.Bool("progress", true, "Show progress bar")
 	force := fs.Bool("force", false, "Overwrite existing outputs")
-	if err := fs.Parse(args); err != nil {
-		fatalf("parse args failed: %v", err)
-	}
+	parseFlags(fs, args)
 	curationCfg := extract.CurationConfig{
 		Protocol:          *curateProtocol,
 		ReportPath:        *curateReport,

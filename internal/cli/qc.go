@@ -1,4 +1,4 @@
-package cmd
+package cli
 
 import (
 	"flag"
@@ -9,7 +9,7 @@ import (
 )
 
 func runQC(args []string) {
-	fs := flag.NewFlagSet("qc", flag.ExitOnError)
+	fs := flag.NewFlagSet("qc", flag.ContinueOnError)
 	input := fs.String("input", "", "Input FASTA/FASTA.gz")
 	output := fs.String("output", "", "Output FASTA path")
 	taxdumpDir := fs.String("taxdump-dir", "bold-taxdump", "Taxdump directory with nodes.dmp/names.dmp/taxid.map")
@@ -26,9 +26,7 @@ func runQC(args []string) {
 	dedupeIDs := fs.Bool("dedupe-ids", true, "Drop duplicate sequence IDs")
 	progressOn := fs.Bool("progress", true, "Show progress bar (approximate)")
 	report := fs.String("report", "", "Optional JSON report output path")
-	if err := fs.Parse(args); err != nil {
-		fatalf("parse args failed: %v", err)
-	}
+	parseFlags(fs, args)
 
 	if *input == "" || *output == "" {
 		fatalf("input and output are required")
