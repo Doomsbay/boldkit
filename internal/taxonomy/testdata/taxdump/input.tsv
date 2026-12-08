@@ -1,0 +1,16 @@
+kingdom	phylum	class	order	family	subfamily	tribe	genus	species	processid
+Animalia	Platyhelminthes	Trematoda	Plagiorchiida	Diplostomidae			Alaria	Alaria alata	P01
+Chromista	Ochrophyta	Phaeophyceae	Laminariales	Alariaceae	None	None	Alaria	Alaria esculenta	P02
+Animalia	Platyhelminthes	Trematoda	Plagiorchiida	Diplostomidae			Alaria	Alaria mustelae	P03
+Chromista	Ochrophyta	Phaeophyceae	Laminariales	Alariaceae	None	None	Alaria	Alaria esculenta	P04
+Animalia	Arthropoda	Insecta	Ordoprima	Samefamilia			Homonymus	Homonymus primus	P05
+Animalia	Arthropoda	Insecta	Ordosecunda	Samefamilia			Homonymus	Homonymus secundus	P06
+
+Animalia	Arthropoda	Insecta	Diptera	Cecidomyiidae			Collidia27104		P07
+Animalia	Arthropoda	Insecta	Diptera	Cecidomyiidae			Collidia98042	Collidia98042 sp. BOLD:AAA0001	P08
+None	None	None	None	None	None	None	None	None	P09
+Fungi									P10
+Animalia	Arthropoda	Insecta	Diptera	NA	NULL				P11
+Animalia	Arthropoda	Insecta	Diptera	Cecidomyiidae			Bdupla	Bdupla una	P01
+Animalia	Platyhelminthes	Trematoda	Plagiorchiida	Diplostomidae			Alaria	Alaria alata	P05
+Animalia	Platyhelminthes	Trematoda	Plagiorchiida	Diplostomidae			Alaria	Alaria alata	P05

@@ -4,6 +4,7 @@ go 1.24.9
 
 require (
 	github.com/apache/arrow/go/v18 v18.0.0-20241007013041-ab95a4d25142
+	github.com/cespare/xxhash/v2 v2.2.0
 	github.com/klauspost/pgzip v1.2.6
 	github.com/schollz/progressbar/v3 v3.14.2
 )
