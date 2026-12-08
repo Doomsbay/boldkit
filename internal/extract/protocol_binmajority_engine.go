@@ -167,22 +167,48 @@ func binMajorityProvisionalSpecies(genus, binURI string) string {
 }
 
 type binMajorityBinSpeciesResolver struct {
-	counts map[string]map[string]int
+	counts map[string]map[string]*binMajoritySpeciesTally
+}
+
+type binMajoritySpeciesTally struct {
+	count  int
+	family binMajorityRankValue
+	order  binMajorityRankValue
+}
+
+type binMajorityRankValue struct {
+	name  string
+	mixed bool
+}
+
+func (v *binMajorityRankValue) observe(name string) {
+	if name == "" || v.mixed {
+		return
+	}
+	if v.name == "" {
+		v.name = name
+		return
+	}
+	if !strings.EqualFold(v.name, name) {
+		v.mixed = true
+	}
 }
 
 type binMajorityBinResolution struct {
 	Canonical string
+	Family    binMajorityRankValue
+	Order     binMajorityRankValue
 	Accepted  bool
 	Conflict  bool
 }
 
 func newBinMajorityBinSpeciesResolver() *binMajorityBinSpeciesResolver {
 	return &binMajorityBinSpeciesResolver{
-		counts: make(map[string]map[string]int),
+		counts: make(map[string]map[string]*binMajoritySpeciesTally),
 	}
 }
 
-func (r *binMajorityBinSpeciesResolver) Observe(binURI, genus, species string) {
+func (r *binMajorityBinSpeciesResolver) Observe(binURI, order, family, genus, species string) {
 	if r == nil {
 		return
 	}
@@ -202,10 +228,17 @@ func (r *binMajorityBinSpeciesResolver) Observe(binURI, genus, species string) {
 
 	bySpecies, ok := r.counts[bin]
 	if !ok {
-		bySpecies = make(map[string]int)
+		bySpecies = make(map[string]*binMajoritySpeciesTally)
 		r.counts[bin] = bySpecies
 	}
-	bySpecies[info.Canonical]++
+	tally, ok := bySpecies[info.Canonical]
+	if !ok {
+		tally = &binMajoritySpeciesTally{}
+		bySpecies[info.Canonical] = tally
+	}
+	tally.count++
+	tally.family.observe(binMajorityNormalizeLabel(family))
+	tally.order.observe(binMajorityNormalizeLabel(order))
 }
 
 func (r *binMajorityBinSpeciesResolver) Resolve(binURI string) binMajorityBinResolution {
@@ -222,20 +255,12 @@ func (r *binMajorityBinSpeciesResolver) Resolve(binURI string) binMajorityBinRes
 		return binMajorityBinResolution{}
 	}
 
-	if len(bySpecies) == 1 {
-		for species := range bySpecies {
-			return binMajorityBinResolution{
-				Canonical: species,
-				Accepted:  true,
-			}
-		}
-	}
-
 	best := ""
 	bestCount := -1
 	second := -1
 	total := 0
-	for species, count := range bySpecies {
+	for species, tally := range bySpecies {
+		count := tally.count
 		total += count
 		if count > bestCount || (count == bestCount && (best == "" || strings.Compare(species, best) < 0)) {
 			second = bestCount
@@ -248,14 +273,29 @@ func (r *binMajorityBinSpeciesResolver) Resolve(binURI string) binMajorityBinRes
 		}
 	}
 
-	// Accept only when there is a strict majority and a unique top species.
 	if best != "" && bestCount > second && bestCount*2 > total {
+		tally := bySpecies[best]
 		return binMajorityBinResolution{
 			Canonical: best,
+			Family:    tally.family,
+			Order:     tally.order,
 			Accepted:  true,
 		}
 	}
 	return binMajorityBinResolution{
 		Conflict: true,
 	}
+}
+
+func (res binMajorityBinResolution) agreesWith(order, family string) bool {
+	if res.Family.mixed || res.Order.mixed {
+		return false
+	}
+	if family != "" && res.Family.name != "" {
+		return strings.EqualFold(family, res.Family.name)
+	}
+	if order != "" && res.Order.name != "" {
+		return strings.EqualFold(order, res.Order.name)
+	}
+	return true
 }

@@ -263,27 +263,36 @@ func TestBINMajorityFailedAuditWriteKeepsPreviousFiles(t *testing.T) {
 	}
 }
 
-func runBINMajorityExtract(t *testing.T, rows ...string) string {
+func runBINMajorityExtract(t *testing.T, rows ...string) (string, binMajorityCurationReport) {
 	t.Helper()
 	tmp := t.TempDir()
 	input := filepath.Join(tmp, "input.tsv")
 	output := filepath.Join(tmp, "output.tsv")
+	reportPath := filepath.Join(tmp, "report.json")
 	header := "processid\tbin_uri\tkingdom\tphylum\tclass\torder\tfamily\tsubfamily\ttribe\tgenus\tspecies"
 	if err := os.WriteFile(input, []byte(strings.Join(append([]string{header}, rows...), "\n")+"\n"), 0o644); err != nil {
 		t.Fatalf("write input: %v", err)
 	}
-	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBINMajority}.Normalized()); err != nil {
+	if _, err := BuildTaxonkit(input, output, 0, -1, CurationConfig{Protocol: ProtocolBINMajority, ReportPath: reportPath}.Normalized()); err != nil {
 		t.Fatalf("BuildTaxonkit failed: %v", err)
 	}
 	data, err := os.ReadFile(output)
 	if err != nil {
 		t.Fatalf("read output: %v", err)
 	}
-	return string(data)
+	var report binMajorityCurationReport
+	reportBytes, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	if err := json.Unmarshal(reportBytes, &report); err != nil {
+		t.Fatalf("parse report: %v", err)
+	}
+	return string(data), report
 }
 
 func TestBINMajorityPlaceholderFirstWordIsNotAGenus(t *testing.T) {
-	got := runBINMajorityExtract(t,
+	got, _ := runBINMajorityExtract(t,
 		"P1\tBOLD:MOS1\tAnimalia\tArthropoda\tInsecta\tDiptera\tCulicidae\t\t\tAedes\tAedes vexans",
 		"P2\tBOLD:MOS1\tAnimalia\tArthropoda\tInsecta\tDiptera\tCulicidae\t\t\t\tCulicidae sp.",
 		"P3\tBOLD:MOS2\tAnimalia\tArthropoda\tInsecta\tDiptera\tCulicidae\t\t\t\tCulicidae sp.",
@@ -293,5 +302,35 @@ func TestBINMajorityPlaceholderFirstWordIsNotAGenus(t *testing.T) {
 	}
 	if !strings.Contains(got, "\tCulicidae\t\t\t\t\tP3\n") {
 		t.Fatalf("P3 should stay at family level, got:\n%s", got)
+	}
+}
+
+func TestBINMajorityAdoptsBinSpeciesOnlyWhenHigherRanksAgree(t *testing.T) {
+	got, report := runBINMajorityExtract(t,
+		"S1\tBOLD:SNL1\tAnimalia\tMollusca\tGastropoda\tHygrophila\tPhysidae\t\t\tPhysa\tPhysa acuta",
+		"S2\tBOLD:SNL1\tAnimalia\tArthropoda\tInsecta\tDiptera\tCecidomyiidae\t\t\t\t",
+		"S3\tBOLD:SNL1\tAnimalia\tMollusca\tGastropoda\tHygrophila\tPhysidae\t\t\t\t",
+		"S4\tBOLD:SNL1\tAnimalia\tMollusca\tGastropoda\tHygrophila\t\t\t\t\t",
+		"S5\tBOLD:SNL1\tAnimalia\tArthropoda\tInsecta\tDiptera\t\t\t\t\t",
+		"L1\tBOLD:SPR1\tAnimalia\tArthropoda\tCollembola\tEntomobryomorpha\tLepidocyrtidae\t\t\tLepidocyrtus\tLepidocyrtus cyaneus",
+		"L2\tBOLD:SPR1\tAnimalia\tArthropoda\tCollembola\tEntomobryomorpha\tEntomobryidae\t\t\t\t",
+		"M1\tBOLD:MIX1\tAnimalia\tArthropoda\tInsecta\tLepidoptera\tGeometridae\t\t\tThyrinteina\tThyrinteina arnobia",
+		"M2\tBOLD:MIX1\tAnimalia\tArthropoda\tInsecta\tLepidoptera\tAutostichidae\t\t\tThyrinteina\tThyrinteina arnobia",
+		"M3\tBOLD:MIX1\tAnimalia\tArthropoda\tInsecta\tLepidoptera\tGeometridae\t\t\t\t",
+	)
+	for _, want := range []string{
+		"\tCecidomyiidae\t\t\t\t\tS2\n",
+		"\tPhysidae\t\t\tPhysa\tPhysa acuta\tS3\n",
+		"\tHygrophila\t\t\t\tPhysa\tPhysa acuta\tS4\n",
+		"\tDiptera\t\t\t\t\t\tS5\n",
+		"\tEntomobryidae\t\t\t\t\tL2\n",
+		"\tGeometridae\t\t\t\t\tM3\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in output:\n%s", want, got)
+		}
+	}
+	if report.AdoptionsRefused != 4 {
+		t.Fatalf("bin_adoptions_refused_rank_mismatch=%d want 4 (S2, S5, L2, M3)", report.AdoptionsRefused)
 	}
 }

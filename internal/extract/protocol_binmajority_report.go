@@ -16,29 +16,31 @@ import (
 const (
 	binMajorityRulesetVersion = "bin-majority.v2"
 
-	rulePlaceholderNormalize       = "placeholder_normalize"
-	ruleSubfamilyFill              = "subfamily_fill_from_family_tribe"
-	ruleEpithetOnlyFix             = "species_epithet_only_fix"
-	ruleGenusFromResolved          = "genus_from_resolved_species"
-	ruleBinCanonicalAdopt          = "bin_canonical_species_adopt"
-	ruleGenusSpeciesMismatchDemote = "genus_species_mismatch_demote"
-	ruleOpenToBinProvisional       = "open_or_empty_to_bin_provisional"
-	ruleProvisionalDroppedNoBin    = "provisional_dropped_missing_bin"
-	ruleProvisionalDroppedNoGenus  = "provisional_dropped_missing_genus"
+	rulePlaceholderNormalize         = "placeholder_normalize"
+	ruleSubfamilyFill                = "subfamily_fill_from_family_tribe"
+	ruleEpithetOnlyFix               = "species_epithet_only_fix"
+	ruleGenusFromResolved            = "genus_from_resolved_species"
+	ruleBinCanonicalAdopt            = "bin_canonical_species_adopt"
+	ruleGenusSpeciesMismatchDemote   = "genus_species_mismatch_demote"
+	ruleOpenToBinProvisional         = "open_or_empty_to_bin_provisional"
+	ruleProvisionalDroppedNoBin      = "provisional_dropped_missing_bin"
+	ruleProvisionalDroppedNoGenus    = "provisional_dropped_missing_genus"
+	ruleBinAdoptRejectedRankMismatch = "bin_adopt_rejected_rank_mismatch"
 )
 
 type binMajorityCurationStats struct {
-	RowsTotal                  int `json:"rows_total"`
-	RowsChanged                int `json:"rows_changed"`
-	PlaceholderNormalize       int `json:"placeholder_normalize"`
-	SubfamilyFilled            int `json:"subfamily_fill_from_family_tribe"`
-	EpithetOnlyFixed           int `json:"species_epithet_only_fix"`
-	GenusFromResolved          int `json:"genus_from_resolved_species"`
-	BinCanonicalAdopted        int `json:"bin_canonical_species_adopt"`
-	GenusSpeciesMismatchDemote int `json:"genus_species_mismatch_demote"`
-	OpenToBinProvisional       int `json:"open_or_empty_to_bin_provisional"`
-	ProvisionalDroppedNoBin    int `json:"provisional_dropped_missing_bin"`
-	ProvisionalDroppedNoGenus  int `json:"provisional_dropped_missing_genus"`
+	RowsTotal                    int `json:"rows_total"`
+	RowsChanged                  int `json:"rows_changed"`
+	PlaceholderNormalize         int `json:"placeholder_normalize"`
+	SubfamilyFilled              int `json:"subfamily_fill_from_family_tribe"`
+	EpithetOnlyFixed             int `json:"species_epithet_only_fix"`
+	GenusFromResolved            int `json:"genus_from_resolved_species"`
+	BinCanonicalAdopted          int `json:"bin_canonical_species_adopt"`
+	GenusSpeciesMismatchDemote   int `json:"genus_species_mismatch_demote"`
+	OpenToBinProvisional         int `json:"open_or_empty_to_bin_provisional"`
+	ProvisionalDroppedNoBin      int `json:"provisional_dropped_missing_bin"`
+	ProvisionalDroppedNoGenus    int `json:"provisional_dropped_missing_genus"`
+	BinAdoptRejectedRankMismatch int `json:"bin_adopt_rejected_rank_mismatch"`
 }
 
 func (s *binMajorityCurationStats) addRules(ruleSet map[string]struct{}) {
@@ -62,6 +64,8 @@ func (s *binMajorityCurationStats) addRules(ruleSet map[string]struct{}) {
 			s.ProvisionalDroppedNoBin++
 		case ruleProvisionalDroppedNoGenus:
 			s.ProvisionalDroppedNoGenus++
+		case ruleBinAdoptRejectedRankMismatch:
+			s.BinAdoptRejectedRankMismatch++
 		}
 	}
 }
@@ -73,12 +77,13 @@ type binMajorityCurationBinSummary struct {
 }
 
 type binMajorityCurationReport struct {
-	Protocol       string                        `json:"protocol"`
-	RulesetVersion string                        `json:"ruleset_version"`
-	InputPath      string                        `json:"input_path"`
-	AuditPath      string                        `json:"audit_path,omitempty"`
-	BinSummary     binMajorityCurationBinSummary `json:"bin_summary"`
-	Stats          binMajorityCurationStats      `json:"stats"`
+	Protocol         string                        `json:"protocol"`
+	RulesetVersion   string                        `json:"ruleset_version"`
+	InputPath        string                        `json:"input_path"`
+	AuditPath        string                        `json:"audit_path,omitempty"`
+	BinSummary       binMajorityCurationBinSummary `json:"bin_summary"`
+	AdoptionsRefused int                           `json:"bin_adoptions_refused_rank_mismatch"`
+	Stats            binMajorityCurationStats      `json:"stats"`
 }
 
 func (c *BINMajorityCurator) openAudit() error {
@@ -191,7 +196,8 @@ func (c *BINMajorityCurator) writeReport() error {
 			Canonical:  c.binsCanonical,
 			Conflicted: c.binsConflicted,
 		},
-		Stats: c.stats,
+		AdoptionsRefused: c.adoptionsRefused,
+		Stats:            c.stats,
 	}
 	var buf strings.Builder
 	enc := json.NewEncoder(&buf)

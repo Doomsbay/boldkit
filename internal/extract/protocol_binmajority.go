@@ -10,17 +10,18 @@ import (
 )
 
 type BINMajorityCurator struct {
-	cfg            CurationConfig
-	inputPath      string
-	resolver       *binMajorityBinSpeciesResolver
-	binCanonical   map[string]binMajoritySpeciesInfo
-	binsObserved   int
-	binsCanonical  int
-	binsConflicted int
-	stats          binMajorityCurationStats
-	audit          *boldio.AtomicFile
-	auditWriter    *bufio.Writer
-	report         *boldio.AtomicFile
+	cfg              CurationConfig
+	inputPath        string
+	resolver         *binMajorityBinSpeciesResolver
+	binCanonical     map[string]binMajorityCanonical
+	binsObserved     int
+	binsCanonical    int
+	binsConflicted   int
+	adoptionsRefused int
+	stats            binMajorityCurationStats
+	audit            *boldio.AtomicFile
+	auditWriter      *bufio.Writer
+	report           *boldio.AtomicFile
 }
 
 func NewBINMajorityCurator(cfg CurationConfig, inputPath string) (Curator, error) {
@@ -28,7 +29,7 @@ func NewBINMajorityCurator(cfg CurationConfig, inputPath string) (Curator, error
 		cfg:          cfg,
 		inputPath:    inputPath,
 		resolver:     newBinMajorityBinSpeciesResolver(),
-		binCanonical: make(map[string]binMajoritySpeciesInfo),
+		binCanonical: make(map[string]binMajorityCanonical),
 	}
 	if err := c.openAudit(); err != nil {
 		c.Discard()
@@ -47,6 +48,8 @@ func (c *BINMajorityCurator) prime(inputPath string) error {
 	opts := boldio.DefaultOptions()
 	var (
 		idxBin     = -1
+		idxOrder   = -1
+		idxFamily  = -1
 		idxGenus   = -1
 		idxSpecies = -1
 	)
@@ -54,18 +57,22 @@ func (c *BINMajorityCurator) prime(inputPath string) error {
 	err := boldio.ParseRows(inputPath, opts, func(row boldio.Row) error {
 		if idxBin < 0 {
 			idxBin = util.IndexOfBytes(row.Fields, "bin_uri")
+			idxOrder = util.IndexOfBytes(row.Fields, "order")
+			idxFamily = util.IndexOfBytes(row.Fields, "family")
 			idxGenus = util.IndexOfBytes(row.Fields, "genus")
 			idxSpecies = util.IndexOfBytes(row.Fields, "species")
-			if idxBin < 0 || idxGenus < 0 || idxSpecies < 0 {
-				return fmt.Errorf("required headers missing in input (bin_uri, genus, species)")
+			if idxBin < 0 || idxOrder < 0 || idxFamily < 0 || idxGenus < 0 || idxSpecies < 0 {
+				return fmt.Errorf("required headers missing in input (bin_uri, order, family, genus, species)")
 			}
 			return nil
 		}
 
 		binURI := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxBin)))
+		order := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxOrder)))
+		family := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxFamily)))
 		genus := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxGenus)))
 		species := binMajorityNormalizeLabel(string(util.Field(row.Fields, idxSpecies)))
-		c.resolver.Observe(binURI, genus, species)
+		c.resolver.Observe(binURI, order, family, genus, species)
 		return nil
 	})
 	if err != nil {
@@ -79,14 +86,14 @@ func (c *BINMajorityCurator) buildBinDecisions() {
 	c.binsObserved = 0
 	c.binsCanonical = 0
 	c.binsConflicted = 0
-	c.binCanonical = make(map[string]binMajoritySpeciesInfo)
+	c.binCanonical = make(map[string]binMajorityCanonical)
 	for bin := range c.resolver.counts {
 		c.binsObserved++
 		resolution := c.resolver.Resolve(bin)
 		if resolution.Accepted {
 			info := binMajorityParseSpecies(resolution.Canonical)
 			if info.Kind == binMajoritySpeciesResolved && info.Canonical != "" {
-				c.binCanonical[bin] = info
+				c.binCanonical[bin] = binMajorityCanonical{info: info, resolution: resolution}
 				c.binsCanonical++
 			}
 			continue
@@ -97,16 +104,18 @@ func (c *BINMajorityCurator) buildBinDecisions() {
 	}
 }
 
-func (c *BINMajorityCurator) canonicalForBin(binURI string) (binMajoritySpeciesInfo, bool) {
+type binMajorityCanonical struct {
+	info       binMajoritySpeciesInfo
+	resolution binMajorityBinResolution
+}
+
+func (c *BINMajorityCurator) canonicalForBin(binURI string) (binMajorityCanonical, bool) {
 	bin := binMajorityNormalizeLabel(binURI)
 	if bin == "" {
-		return binMajoritySpeciesInfo{}, false
+		return binMajorityCanonical{}, false
 	}
-	info, ok := c.binCanonical[bin]
-	if !ok {
-		return binMajoritySpeciesInfo{}, false
-	}
-	return info, true
+	canonical, ok := c.binCanonical[bin]
+	return canonical, ok
 }
 
 func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
@@ -145,7 +154,14 @@ func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
 	}
 
 	speciesInfo := binMajorityParseSpecies(rec.Species)
-	binInfo, hasBinCanonical := c.canonicalForBin(rec.BinURI)
+	canonical, hasBinCanonical := c.canonicalForBin(rec.BinURI)
+	binInfo := canonical.info
+	adoptBin := hasBinCanonical && wouldAdoptBinSpecies(speciesInfo, rec.Genus, binInfo)
+	if adoptBin && !canonical.resolution.agreesWith(rec.Order, rec.Family) {
+		adoptBin = false
+		c.adoptionsRefused++
+		ruleSet[ruleBinAdoptRejectedRankMismatch] = struct{}{}
+	}
 	genus := rec.Genus
 	var species string
 
@@ -164,7 +180,7 @@ func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
 			break
 		}
 
-		if hasBinCanonical && strings.EqualFold(genus, binInfo.Genus) {
+		if adoptBin {
 			genus = binInfo.Genus
 			species = binInfo.Canonical
 			ruleSet[ruleBinCanonicalAdopt] = struct{}{}
@@ -174,7 +190,7 @@ func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
 		ruleSet[ruleGenusSpeciesMismatchDemote] = struct{}{}
 
 	case binMajoritySpeciesOpen, binMajoritySpeciesEmpty:
-		if hasBinCanonical && (genus == "" || strings.EqualFold(genus, binInfo.Genus)) {
+		if adoptBin {
 			genus = binInfo.Genus
 			species = binInfo.Canonical
 			ruleSet[ruleBinCanonicalAdopt] = struct{}{}
@@ -215,9 +231,19 @@ func (c *BINMajorityCurator) Curate(rec *TaxonRecord) error {
 }
 
 func (c *BINMajorityCurator) Finalize() error {
-	util.Logf("extract (%s): bins-observed=%d bins-canonical=%d bins-conflicted=%d", ProtocolBINMajority, c.binsObserved, c.binsCanonical, c.binsConflicted)
+	util.Logf("extract (%s): bins-observed=%d bins-canonical=%d bins-conflicted=%d adoptions-refused-rank-mismatch=%d", ProtocolBINMajority, c.binsObserved, c.binsCanonical, c.binsConflicted, c.adoptionsRefused)
 	if err := c.finalizeAudit(); err != nil {
 		return err
 	}
 	return c.writeReport()
+}
+
+func wouldAdoptBinSpecies(speciesInfo binMajoritySpeciesInfo, genus string, binInfo binMajoritySpeciesInfo) bool {
+	switch speciesInfo.Kind {
+	case binMajoritySpeciesResolved:
+		return genus != "" && !strings.EqualFold(genus, speciesInfo.Genus) && strings.EqualFold(genus, binInfo.Genus)
+	case binMajoritySpeciesOpen, binMajoritySpeciesEmpty:
+		return genus == "" || strings.EqualFold(genus, binInfo.Genus)
+	}
+	return false
 }

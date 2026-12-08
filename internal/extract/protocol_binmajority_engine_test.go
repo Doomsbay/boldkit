@@ -64,9 +64,9 @@ func TestBINMajorityProvisionalSpeciesNoProcessIDFallback(t *testing.T) {
 func TestBINMajorityBinSpeciesResolverCanonical(t *testing.T) {
 	resolver := newBinMajorityBinSpeciesResolver()
 
-	resolver.Observe("BOLD:AAA1111", "Homo", "Homo sapiens")
-	resolver.Observe("BOLD:AAA1111", "Homo", "Homo sapiens")
-	resolver.Observe("BOLD:AAA1111", "Homo", "Homo erectus")
+	resolver.Observe("BOLD:AAA1111", "", "", "Homo", "Homo sapiens")
+	resolver.Observe("BOLD:AAA1111", "", "", "Homo", "Homo sapiens")
+	resolver.Observe("BOLD:AAA1111", "", "", "Homo", "Homo erectus")
 
 	res := resolver.Resolve("BOLD:AAA1111")
 	if !res.Accepted {
@@ -80,8 +80,8 @@ func TestBINMajorityBinSpeciesResolverCanonical(t *testing.T) {
 func TestBINMajorityBinSpeciesResolverConflictOnTie(t *testing.T) {
 	resolver := newBinMajorityBinSpeciesResolver()
 
-	resolver.Observe("BOLD:TIE0001", "Panthera", "Panthera leo")
-	resolver.Observe("BOLD:TIE0001", "Panthera", "Panthera onca")
+	resolver.Observe("BOLD:TIE0001", "", "", "Panthera", "Panthera leo")
+	resolver.Observe("BOLD:TIE0001", "", "", "Panthera", "Panthera onca")
 
 	res := resolver.Resolve("BOLD:TIE0001")
 	if res.Accepted {
@@ -95,9 +95,9 @@ func TestBINMajorityBinSpeciesResolverConflictOnTie(t *testing.T) {
 func TestBINMajorityBinSpeciesResolverIgnoresUnresolvedAndMismatch(t *testing.T) {
 	resolver := newBinMajorityBinSpeciesResolver()
 
-	resolver.Observe("BOLD:BAD0001", "Homo", "Homo sp. BOLD:BAD0001")
-	resolver.Observe("BOLD:BAD0001", "Homo", "None")
-	resolver.Observe("BOLD:BAD0001", "Canis", "Homo sapiens")
+	resolver.Observe("BOLD:BAD0001", "", "", "Homo", "Homo sp. BOLD:BAD0001")
+	resolver.Observe("BOLD:BAD0001", "", "", "Homo", "None")
+	resolver.Observe("BOLD:BAD0001", "", "", "Canis", "Homo sapiens")
 
 	res := resolver.Resolve("BOLD:BAD0001")
 	if res.Accepted || res.Canonical != "" || res.Conflict {
@@ -108,10 +108,10 @@ func TestBINMajorityBinSpeciesResolverIgnoresUnresolvedAndMismatch(t *testing.T)
 func TestBINMajorityBinSpeciesResolverConflictWithoutMajority(t *testing.T) {
 	resolver := newBinMajorityBinSpeciesResolver()
 
-	resolver.Observe("BOLD:WEAK1", "Apis", "Apis mellifera")
-	resolver.Observe("BOLD:WEAK1", "Apis", "Apis cerana")
-	resolver.Observe("BOLD:WEAK1", "Apis", "Apis dorsata")
-	resolver.Observe("BOLD:WEAK1", "Apis", "Apis mellifera")
+	resolver.Observe("BOLD:WEAK1", "", "", "Apis", "Apis mellifera")
+	resolver.Observe("BOLD:WEAK1", "", "", "Apis", "Apis cerana")
+	resolver.Observe("BOLD:WEAK1", "", "", "Apis", "Apis dorsata")
+	resolver.Observe("BOLD:WEAK1", "", "", "Apis", "Apis mellifera")
 
 	res := resolver.Resolve("BOLD:WEAK1")
 	if res.Accepted {
