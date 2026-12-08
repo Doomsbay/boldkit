@@ -148,9 +148,6 @@ func TestSplitConflictCheckIgnoresDuplicateIDQCWouldDrop(t *testing.T) {
 	taxdumpDir := filepath.Join(dir, "taxdump")
 	writeSplitTaxdump(t, taxdumpDir, []string{"P1", "P2", "P3", "P4"})
 
-	strategy := DefaultStrategy()
-	strategy.MinSeenRecords = 1
-	strategy.MinSeenBarcodes = 1
 	run := func(dedupeIDs bool) splitReport {
 		t.Helper()
 		outDir := filepath.Join(dir, map[bool]string{true: "libs-dedup", false: "libs-nodedup"}[dedupeIDs])
@@ -161,7 +158,6 @@ func TestSplitConflictCheckIgnoresDuplicateIDQCWouldDrop(t *testing.T) {
 			Classifiers:   []string{"blast"},
 			TaxdumpDir:    taxdumpDir,
 			RunQC:         true,
-			Strategy:      strategy,
 			QC: qc.Config{
 				GapPolicy:  qc.GapPolicyDrop,
 				DedupeSeqs: true,
@@ -221,9 +217,6 @@ func TestSplitConflictCheckSeesCopyQCKeeps(t *testing.T) {
 	taxdumpDir := filepath.Join(dir, "taxdump")
 	writeSplitTaxdump(t, taxdumpDir, []string{"P1", "P2", "P3", "P4", "P5"})
 
-	strategy := DefaultStrategy()
-	strategy.MinSeenRecords = 1
-	strategy.MinSeenBarcodes = 1
 	outDir := filepath.Join(dir, "libraries")
 	if err := SplitOne(Config{
 		Input:         input,
@@ -232,7 +225,6 @@ func TestSplitConflictCheckSeesCopyQCKeeps(t *testing.T) {
 		Classifiers:   []string{"blast"},
 		TaxdumpDir:    taxdumpDir,
 		RunQC:         true,
-		Strategy:      strategy,
 		QC: qc.Config{
 			GapPolicy:  qc.GapPolicyDrop,
 			DedupeSeqs: true,
@@ -285,9 +277,6 @@ func TestSplitRunQCAcceptsDuplicateIDsWithDedupe(t *testing.T) {
 	taxdumpDir := filepath.Join(dir, "taxdump")
 	writeSplitTaxdump(t, taxdumpDir, []string{"P1", "P3", "P5", "P6"})
 
-	strategy := DefaultStrategy()
-	strategy.MinSeenRecords = 1
-	strategy.MinSeenBarcodes = 1
 	outDir := filepath.Join(dir, "libraries")
 	cfg := Config{
 		Input:         input,
@@ -296,7 +285,6 @@ func TestSplitRunQCAcceptsDuplicateIDsWithDedupe(t *testing.T) {
 		Classifiers:   []string{"blast"},
 		TaxdumpDir:    taxdumpDir,
 		RunQC:         true,
-		Strategy:      strategy,
 		QC: qc.Config{
 			GapPolicy:  qc.GapPolicyDrop,
 			DedupeSeqs: true,
@@ -556,7 +544,7 @@ func TestBuildSplitPlanDetectsConflictsWithoutQC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, DefaultStrategy())
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.speciesGenus, pl.invalid, nil, SplitStrategy{})
 	if err != nil {
 		t.Fatalf("buildSplitPlan: %v", err)
 	}
@@ -570,91 +558,10 @@ func TestBuildSplitPlanDetectsConflictsWithoutQC(t *testing.T) {
 	}
 }
 
-func TestSplitReportRecordsEffectiveStrategy(t *testing.T) {
+func TestSplitReportRecordsSplitMethod(t *testing.T) {
 	report, _ := runSplitFixture(t, true, true)
-	if want := newStrategyReport(DefaultStrategy()); report.Strategy != want {
-		t.Fatalf("report strategy %+v, want %+v", report.Strategy, want)
-	}
-}
-
-func TestSplitStrategyOverridesBucketPolicies(t *testing.T) {
-	dir := t.TempDir()
-	input, taxonkit := writeSplitFixture(t, dir, true)
-
-	fastaIDs, err := collectFastaIDs(input, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	raiseSeenBar := DefaultStrategy()
-	raiseSeenBar.MinSeenRecords = 20
-	_, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, raiseSeenBar)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.SeenClasses != 0 || stats.TotalClasses != 2 {
-		t.Fatalf("expected no seen classes with raised bar: %+v", stats)
-	}
-
-	noHeldout := DefaultStrategy()
-	noHeldout.HeldoutFrac = 0
-	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, noHeldout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.UnseenClasses != 1 || stats.HeldoutClasses != 0 {
-		t.Fatalf("expected heldout-frac 0 to hold out nothing: %+v", stats)
-	}
-	for _, bucket := range plan.seqBucket {
-		if bucket == bucketHeldout {
-			t.Fatalf("expected heldout-frac 0 to leave the %s bucket empty", bucketHeldout)
-		}
-	}
-
-	allHeldout := DefaultStrategy()
-	allHeldout.HeldoutFrac = 1
-	plan, stats, err = buildSplitPlan(input, pl.labels, pl.invalid, nil, allHeldout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.UnseenClasses != 0 || stats.HeldoutClasses != 1 {
-		t.Fatalf("expected heldout-frac 1 to hold out every non-seen species: %+v", stats)
-	}
-	for hash, bucket := range plan.seqBucket {
-		if bucket == bucketHeldout {
-			continue
-		}
-		if bucket != bucketSeenTrain && bucket != bucketSeenVal && bucket != bucketSeenTest {
-			t.Fatalf("expected every non-seen group held out, hash %x in %s", hash, bucket)
-		}
-	}
-
-	tightTest := DefaultStrategy()
-	tightTest.MaxTestTargetPerClass = 1
-	plan, stats, err = buildSplitPlan(input, pl.labels, pl.invalid, nil, tightTest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.SeenClasses != 1 {
-		t.Fatalf("unexpected stats: %+v", stats)
-	}
-	counts := make(map[string]int)
-	for _, seq := range splitTestGammaSequences() {
-		hash := md5.Sum([]byte(seq))
-		counts[plan.seqBucket[hash]]++
-	}
-	if counts[bucketSeenTest] != 1 || counts[bucketSeenVal] != 1 || counts[bucketSeenTrain] != 6 {
-		t.Fatalf("test-cap 1 should leave one test, one val and six train records: %+v", counts)
-	}
-
-	outOfRange := DefaultStrategy()
-	outOfRange.SeenValTarget = 1.5
-	if _, _, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, outOfRange); err == nil {
-		t.Fatal("expected out-of-range fraction to fail")
+	if report.SplitMethod != "bioscan-5m" {
+		t.Fatalf("split_method = %q, want bioscan-5m", report.SplitMethod)
 	}
 }
 
@@ -680,9 +587,6 @@ func TestSplitNoQCGroupsCaseAndGapVariants(t *testing.T) {
 	taxdumpDir := filepath.Join(dir, "taxdump")
 	writeSplitTaxdump(t, taxdumpDir, []string{"P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"})
 
-	strategy := DefaultStrategy()
-	strategy.MinSeenRecords = 1
-	strategy.MinSeenBarcodes = 1
 	outDir := filepath.Join(dir, "libraries")
 	if err := SplitOne(Config{
 		Input:         input,
@@ -691,7 +595,6 @@ func TestSplitNoQCGroupsCaseAndGapVariants(t *testing.T) {
 		Classifiers:   []string{"blast"},
 		TaxdumpDir:    taxdumpDir,
 		RunQC:         false,
-		Strategy:      strategy,
 	}); err != nil {
 		t.Fatalf("SplitOne: %v", err)
 	}
@@ -729,10 +632,7 @@ func TestSplitGroupsFramedVariantsByCleanedBarcode(t *testing.T) {
 	}
 
 	labels := map[string]string{"P1": "Alpha", "P2": "Alpha", "P3": "Beta", "P4": "Gamma"}
-	strategy := DefaultStrategy()
-	strategy.MinSeenRecords = 1
-	strategy.MinSeenBarcodes = 1
-	plan, stats, err := buildSplitPlan(input, labels, nil, nil, strategy)
+	plan, stats, err := buildSplitPlan(input, labels, nil, nil, nil, SplitStrategy{})
 	if err != nil {
 		t.Fatalf("buildSplitPlan: %v", err)
 	}
@@ -767,9 +667,6 @@ func TestSplitPlaceholderPolicyGenusParksPlaceholders(t *testing.T) {
 	taxdumpDir := filepath.Join(dir, "taxdump")
 	writeSplitTaxdump(t, taxdumpDir, []string{"P1", "P2", "P3", "P4"})
 
-	strategy := DefaultStrategy()
-	strategy.MinSeenRecords = 1
-	strategy.MinSeenBarcodes = 1
 	run := func(outDir, policy string) splitReport {
 		t.Helper()
 		if err := SplitOne(Config{
@@ -779,7 +676,6 @@ func TestSplitPlaceholderPolicyGenusParksPlaceholders(t *testing.T) {
 			Classifiers:       []string{"blast"},
 			TaxdumpDir:        taxdumpDir,
 			RunQC:             true,
-			Strategy:          strategy,
 			PlaceholderPolicy: policy,
 			QC:                qc.Config{GapPolicy: qc.GapPolicyDrop, DedupeSeqs: true, DedupeIDs: true},
 		}); err != nil {
@@ -986,30 +882,6 @@ func TestLoadProcessLabelMapTrimsSpeciesLabels(t *testing.T) {
 	}
 }
 
-func writeTwoGroupFixture(t *testing.T, dir string) (input, taxonkit string) {
-	t.Helper()
-	var fasta strings.Builder
-	for i := 0; i < 7; i++ {
-		fmt.Fprintf(&fasta, ">D%d\nACGTACGTAC\n", i)
-	}
-	fasta.WriteString(">D7\nTTTTGGCCAA\n")
-	input = filepath.Join(dir, "input.fasta")
-	if err := os.WriteFile(input, []byte(fasta.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	var tsv strings.Builder
-	tsv.WriteString("processid\tspecies\n")
-	for i := 0; i < 8; i++ {
-		fmt.Fprintf(&tsv, "D%d\tDelta\n", i)
-	}
-	taxonkit = filepath.Join(dir, "taxonkit_input.tsv")
-	if err := os.WriteFile(taxonkit, []byte(tsv.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return input, taxonkit
-}
-
 func TestSplitIncludeSpeciesForcesSeenWithTrainingRecord(t *testing.T) {
 	dir := t.TempDir()
 	input, taxonkit := writeSplitFixture(t, dir, true)
@@ -1023,10 +895,10 @@ func TestSplitIncludeSpeciesForcesSeenWithTrainingRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	strategy := DefaultStrategy()
+	strategy := SplitStrategy{}
 	strategy.IncludeSpecies = []string{"Alpha"}
 	strategy.HoldoutSpecies = []string{"Alpha"}
-	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, strategy)
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.speciesGenus, pl.invalid, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1039,52 +911,6 @@ func TestSplitIncludeSpeciesForcesSeenWithTrainingRecord(t *testing.T) {
 	hash := md5.Sum([]byte("TTTTGGCCAA"))
 	if plan.seqBucket[hash] != bucketSeenTrain {
 		t.Fatalf("forced single-barcode species landed in %s, want %s", plan.seqBucket[hash], bucketSeenTrain)
-	}
-}
-
-func TestSplitIncludeSpeciesGuaranteesTrainingWithTwoGroups(t *testing.T) {
-	dir := t.TempDir()
-	input, taxonkit := writeTwoGroupFixture(t, dir)
-
-	fastaIDs, err := collectFastaIDs(input, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, DefaultStrategy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.SeenClasses != 1 {
-		t.Fatalf("expected Delta to qualify as seen: %+v", stats)
-	}
-	for _, seq := range []string{"ACGTACGTAC", "TTTTGGCCAA"} {
-		if plan.seqBucket[md5.Sum([]byte(seq))] == bucketSeenTrain {
-			t.Fatal("greedy allocation was expected to leave seen_train empty for a 7+1 species")
-		}
-	}
-
-	strategy := DefaultStrategy()
-	strategy.IncludeSpecies = []string{"Delta"}
-	forcedPlan, forcedStats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, strategy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if forcedStats.SeenClasses != 1 || forcedStats.ForcedSeenClasses != 1 {
-		t.Fatalf("unexpected forced stats: %+v", forcedStats)
-	}
-	trainUnits := 0
-	for _, seq := range []string{"ACGTACGTAC", "TTTTGGCCAA"} {
-		if forcedPlan.seqBucket[md5.Sum([]byte(seq))] == bucketSeenTrain {
-			trainUnits++
-		}
-	}
-	if trainUnits != 1 {
-		t.Fatalf("forced species must retain exactly one training unit, got %d", trainUnits)
 	}
 }
 
@@ -1101,17 +927,14 @@ func TestSplitHoldoutSpeciesForcedToHeldout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	strategy := DefaultStrategy()
+	strategy := SplitStrategy{}
 	strategy.HoldoutSpecies = []string{"Gamma", "NoSuchSpecies"}
-	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, strategy)
+	plan, stats, err := buildSplitPlan(input, pl.labels, pl.speciesGenus, pl.invalid, nil, strategy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.SeenClasses != 0 || stats.HeldoutClasses != 1 || stats.ForcedHeldoutClasses != 1 {
-		t.Fatalf("expected Gamma forced to heldout: %+v", stats)
-	}
-	if stats.UnseenClasses != 1 {
-		t.Fatalf("expected Alpha to stay unseen under the default policy: %+v", stats)
+	if stats.SeenClasses != 1 || stats.HeldoutClasses != 1 || stats.ForcedHeldoutClasses != 1 {
+		t.Fatalf("expected Gamma forced to heldout and Alpha seen: %+v", stats)
 	}
 	if stats.HoldoutUnknown != 1 {
 		t.Fatalf("unknown holdout species must be counted: %+v", stats)
@@ -1119,59 +942,6 @@ func TestSplitHoldoutSpeciesForcedToHeldout(t *testing.T) {
 	for i, seq := range splitTestGammaSequences() {
 		if plan.seqBucket[md5.Sum([]byte(seq))] != bucketHeldout {
 			t.Fatalf("G%d not held out", i)
-		}
-	}
-}
-
-func TestBuildSplitPlanDefaultStrategyGoldenBuckets(t *testing.T) {
-	dir := t.TempDir()
-	input, taxonkit := writeSplitFixture(t, dir, true)
-
-	fastaIDs, err := collectFastaIDs(input, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pl, err := loadProcessLabelMap(taxonkit, fastaIDs, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	plan, stats, err := buildSplitPlan(input, pl.labels, pl.invalid, nil, DefaultStrategy())
-	if err != nil {
-		t.Fatalf("buildSplitPlan: %v", err)
-	}
-	if stats.TotalClasses != 2 || stats.SeenClasses != 1 || stats.UnseenClasses != 1 || stats.HeldoutClasses != 0 {
-		t.Fatalf("unexpected class stats: %+v", stats)
-	}
-
-	want := map[string]string{
-		"G0": bucketSeenTrain,
-		"G1": bucketSeenTrain,
-		"G2": bucketSeenTest,
-		"G3": bucketSeenTrain,
-		"G4": bucketSeenTrain,
-		"G5": bucketSeenTrain,
-		"G6": bucketSeenTest,
-		"G7": bucketSeenVal,
-		"P3": bucketUnseenTest,
-		"P4": bucketUnseenTest,
-		"P1": bucketPretrain,
-		"P2": bucketPretrain,
-	}
-	seqs := map[string]string{"P1": "ACGTACGTAC", "P2": "ACGTACGTAC", "P3": "TTTTGGCCAA", "P4": "TTTTGGCCAA"}
-	for i, seq := range splitTestGammaSequences() {
-		seqs[fmt.Sprintf("G%d", i)] = seq
-	}
-	for id, wantBucket := range want {
-		hash := md5.Sum([]byte(seqs[id]))
-		got := bucketPretrain
-		if _, conflict := plan.conflicted[hash]; !conflict {
-			if mapped, ok := plan.seqBucket[hash]; ok {
-				got = mapped
-			}
-		}
-		if got != wantBucket {
-			t.Errorf("%s: got bucket %s, want %s", id, got, wantBucket)
 		}
 	}
 }

@@ -13,7 +13,31 @@ import (
 	"github.com/Doomsbay/BoldKit/internal/util"
 )
 
+var removedSplitFlags = []string{"seen-min-records", "seen-min-bins", "test-cap", "test-frac", "val-frac-seen", "val-frac-unseen", "heldout-frac"}
+
+func rejectRemovedSplitFlags(args []string) error {
+	for _, arg := range args {
+		if arg == "--" {
+			return nil
+		}
+		name := strings.TrimLeft(arg, "-")
+		if name == arg {
+			continue
+		}
+		name, _, _ = strings.Cut(name, "=")
+		for _, removed := range removedSplitFlags {
+			if name == removed {
+				return fmt.Errorf("-%s was removed: split now follows the BIOSCAN-5M partitioning rules (Gharaee et al. 2024), which have no tunable thresholds; see README \"Split method\"", removed)
+			}
+		}
+	}
+	return nil
+}
+
 func runSplit(args []string) {
+	if err := rejectRemovedSplitFlags(args); err != nil {
+		fatalf("%v", err)
+	}
 	fs := flag.NewFlagSet("split", flag.ExitOnError)
 	input := fs.String("input", "", "Input FASTA/FASTA.gz")
 	outDir := fs.String("outdir", "libraries", "Output directory")
@@ -24,15 +48,8 @@ func runSplit(args []string) {
 	taxidMap := fs.String("taxid-map", "", "Optional taxid.map override")
 	taxonkitIn := fs.String("taxonkit-input", "taxonkit_input.tsv", "Taxonkit TSV with processid/species labels")
 	requireRanks := fs.String("require-ranks", boldtaxonomy.DefaultRanksCSV(), "Comma-separated ranks required to keep a sequence (empty disables filtering; output lineages always use the standard seven ranks)")
-	strategy := split.DefaultStrategy()
-	fs.IntVar(&strategy.MinSeenRecords, "seen-min-records", strategy.MinSeenRecords, "Min records for a species to qualify as seen")
-	fs.IntVar(&strategy.MinSeenBarcodes, "seen-min-bins", strategy.MinSeenBarcodes, "Min distinct barcode groups for a species to qualify as seen")
-	fs.IntVar(&strategy.MaxTestTargetPerClass, "test-cap", strategy.MaxTestTargetPerClass, "Ceiling on test records per species")
-	fs.Float64Var(&strategy.SeenTestTarget, "test-frac", strategy.SeenTestTarget, "Test fraction target for seen classes")
-	fs.Float64Var(&strategy.SeenValTarget, "val-frac-seen", strategy.SeenValTarget, "Validation fraction target for seen classes")
-	fs.Float64Var(&strategy.UnseenValTarget, "val-frac-unseen", strategy.UnseenValTarget, "Validation fraction target for unseen classes")
-	fs.Float64Var(&strategy.HeldoutFrac, "heldout-frac", strategy.HeldoutFrac, "Fraction of unseen classes held out entirely (0 disables the heldout bucket)")
-	includeSpecies := fs.String("include-species", "", "File listing species forced into the seen training reference (one name per line); only these listed species are guaranteed at least one training barcode group, naturally seen species keep greedy allocation")
+	var strategy split.SplitStrategy
+	includeSpecies := fs.String("include-species", "", "File listing species forced into the seen set even when their names are placeholders (one name per line); takes precedence over -holdout-species. Every seen species keeps at least one training barcode group")
 	holdoutSpecies := fs.String("holdout-species", "", "File listing species forced into the heldout bucket (one name per line)")
 	runQC := fs.Bool("run-qc", true, "Run QC before splitting")
 	qcMin := fs.Int("qc-min-length", 200, "QC minimum length in ACGT bases")
@@ -41,7 +58,7 @@ func runSplit(args []string) {
 	qcMaxAmbig := fs.Int("qc-max-ambig", 0, "QC maximum IUPAC ambiguous count")
 	qcMaxInvalid := fs.Int("qc-max-invalid", 0, "QC maximum invalid character count")
 	qcGapPolicy := fs.String("qc-gap-policy", qc.GapPolicyDrop, "QC gap handling: drop records containing gaps, merge across gaps (remove gaps, join flanks), or keep the alignment frame (terminal gaps become N, internal gaps preserved)")
-	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep labels as classes (keep), or move placeholder records to pretrain (genus, exclude)")
+	placeholderPolicy := fs.String("placeholder-policy", boldtaxonomy.PlaceholderPolicyKeep, "Placeholder-species handling: keep placeholder species as unseen/heldout classes (keep, required for unseen buckets), or move placeholder records to pretrain (genus, exclude)")
 	qcDedupe := fs.Bool("qc-dedupe", true, "QC drop duplicate sequences")
 	qcDedupeIDs := fs.Bool("qc-dedupe-ids", true, "QC drop duplicate IDs")
 	qcProgress := fs.Bool("qc-progress", true, "Show QC progress bar (approximate)")

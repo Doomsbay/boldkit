@@ -22,7 +22,7 @@ func testTarget(n int) float64 {
 	if n < 8 {
 		return 0
 	}
-	return float64(minInt(4+(n-8)/4, 25))
+	return float64(min(4+(n-8)/4, 25))
 }
 
 func testUpper(n int) float64 {

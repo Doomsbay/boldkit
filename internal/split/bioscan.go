@@ -19,14 +19,13 @@ const (
 )
 
 type speciesUnits struct {
-	name   string
-	genus  string
-	units  []barcodeUnit
-	total  int
-	forced bool
+	name  string
+	genus string
+	units []barcodeUnit
+	total int
 }
 
-func buildBioscanPlan(input string, labels, genera map[string]string, invalidIDs map[string]struct{}, preConflicted map[[16]byte]struct{}, strategy SplitStrategy) (splitPlan, splitStats, error) {
+func buildSplitPlan(input string, labels, speciesGenus map[string]string, invalidIDs map[string]struct{}, preConflicted map[[16]byte]struct{}, strategy SplitStrategy) (splitPlan, splitStats, error) {
 	in, err := boldio.OpenInput(input)
 	if err != nil {
 		return splitPlan{}, splitStats{}, fmt.Errorf("open input: %w", err)
@@ -36,7 +35,6 @@ func buildBioscanPlan(input string, labels, genera map[string]string, invalidIDs
 	}()
 
 	barcodeGroups := make(map[[16]byte]barcodeGroup, 1<<20)
-	genusCounts := make(map[string]map[string]int)
 	stats := splitStats{}
 	var key []byte
 
@@ -50,18 +48,6 @@ func buildBioscanPlan(input string, labels, genera map[string]string, invalidIDs
 			invalidIDs[rec.ID] = struct{}{}
 			return nil
 		}
-		if boldtaxonomy.IsNonUniquePlaceholder(label) {
-			invalidIDs[rec.ID] = struct{}{}
-			stats.NonUniqueRecords++
-			return nil
-		}
-		counts := genusCounts[label]
-		if counts == nil {
-			counts = make(map[string]int, 1)
-			genusCounts[label] = counts
-		}
-		counts[genera[rec.ID]]++
-
 		key = util.CleanForSimilarity(key[:0], rec.Seq)
 		hash := md5.Sum(key)
 		group := barcodeGroups[hash]
@@ -89,7 +75,7 @@ func buildBioscanPlan(input string, labels, genera map[string]string, invalidIDs
 		}
 		sp := bySpecies[group.label]
 		if sp == nil {
-			sp = &speciesUnits{name: group.label, genus: majorityGenus(genusCounts[group.label])}
+			sp = &speciesUnits{name: group.label, genus: speciesGenus[group.label]}
 			bySpecies[group.label] = sp
 		}
 		sp.units = append(sp.units, barcodeUnit{hash: hash, count: group.count})
@@ -98,9 +84,6 @@ func buildBioscanPlan(input string, labels, genera map[string]string, invalidIDs
 	stats.ConflictGroups = len(conflicted)
 	if len(conflicted) > 0 {
 		util.Logf("split: %d barcode groups span multiple species labels (moved to %s)", len(conflicted), bucketPretrain)
-	}
-	if stats.NonUniqueRecords > 0 {
-		util.Logf("split: %d records with non-unique placeholder names (moved to %s)", stats.NonUniqueRecords, bucketPretrain)
 	}
 
 	includeSet := speciesSet(strategy.IncludeSpecies)
@@ -132,14 +115,13 @@ func buildBioscanPlan(input string, labels, genera map[string]string, invalidIDs
 		sp := bySpecies[name]
 		sortUnits(sp.units)
 		switch {
+		case isIn(includeSet, name):
+			stats.ForcedSeenClasses++
+			seen = append(seen, sp)
 		case isIn(holdoutSet, name):
 			stats.ForcedHeldoutClasses++
 			stats.HeldoutClasses++
 			assignAll(seqBucket, sp.units, bucketHeldout)
-		case isIn(includeSet, name):
-			stats.ForcedSeenClasses++
-			sp.forced = true
-			seen = append(seen, sp)
 		case boldtaxonomy.IsNovelSpecies(sp.genus, name):
 			novel = append(novel, sp)
 		default:

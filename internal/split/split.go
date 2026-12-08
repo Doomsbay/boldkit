@@ -53,36 +53,16 @@ type splitStats struct {
 	HoldoutUnknown       int `json:"holdout_unknown"`
 }
 
-type strategyReport struct {
-	MinSeenRecords        int     `json:"min_seen_records"`
-	MinSeenBarcodes       int     `json:"min_seen_barcodes"`
-	MaxTestTargetPerClass int     `json:"max_test_target_per_class"`
-	SeenTestTarget        float64 `json:"seen_test_frac"`
-	SeenValTarget         float64 `json:"seen_val_frac"`
-	UnseenValTarget       float64 `json:"unseen_val_frac"`
-	HeldoutFrac           float64 `json:"heldout_frac"`
-}
-
-func newStrategyReport(s SplitStrategy) strategyReport {
-	return strategyReport{
-		MinSeenRecords:        s.MinSeenRecords,
-		MinSeenBarcodes:       s.MinSeenBarcodes,
-		MaxTestTargetPerClass: s.MaxTestTargetPerClass,
-		SeenTestTarget:        s.SeenTestTarget,
-		SeenValTarget:         s.SeenValTarget,
-		UnseenValTarget:       s.UnseenValTarget,
-		HeldoutFrac:           s.HeldoutFrac,
-	}
-}
+const splitMethod = "bioscan-5m"
 
 type splitReport struct {
-	Input             string         `json:"input"`
-	OutDir            string         `json:"out_dir"`
-	Classifiers       []string       `json:"classifiers"`
-	PlaceholderPolicy string         `json:"placeholder_policy"`
-	PrunedTaxa        int            `json:"pruned_taxids"`
-	Strategy          strategyReport `json:"strategy"`
-	Stats             splitStats     `json:"stats"`
+	Input             string     `json:"input"`
+	OutDir            string     `json:"out_dir"`
+	Classifiers       []string   `json:"classifiers"`
+	PlaceholderPolicy string     `json:"placeholder_policy"`
+	PrunedTaxa        int        `json:"pruned_taxids"`
+	SplitMethod       string     `json:"split_method"`
+	Stats             splitStats `json:"stats"`
 }
 
 type Config struct {
@@ -153,15 +133,15 @@ func SplitOne(cfg Config) error {
 		}
 	}
 
-	strategy := cfg.Strategy
-	if strategy.isZero() {
-		strategy = DefaultStrategy()
-	}
-	plan, stats, err := buildSplitPlan(splitInput, labels.labels, labels.invalid, conflicts.hashes, strategy)
+	plan, stats, err := buildSplitPlan(splitInput, labels.labels, labels.speciesGenus, labels.invalid, conflicts.hashes, cfg.Strategy)
 	if err != nil {
 		return err
 	}
 	stats.PlaceholderRecords = labels.placeholder
+	stats.NonUniqueRecords = labels.nonUnique
+	if stats.UnseenClasses == 0 && placeholderPolicy != boldtaxonomy.PlaceholderPolicyKeep {
+		util.Logf("split: placeholder policy %s leaves no placeholder species, so the unseen buckets are empty", placeholderPolicy)
+	}
 	if cfg.RunQC {
 		stats.ConflictGroups = conflicts.groups
 		stats.ConflictRecords = conflicts.records
@@ -215,7 +195,7 @@ func SplitOne(cfg Config) error {
 		Classifiers:       cfg.Classifiers,
 		PlaceholderPolicy: placeholderPolicy,
 		PrunedTaxa:        keptTaxids,
-		Strategy:          newStrategyReport(strategy),
+		SplitMethod:       splitMethod,
 		Stats:             stats,
 	}); err != nil {
 		return err
@@ -254,10 +234,11 @@ func collectFastaIDs(input string, allowDuplicates bool) (map[string]struct{}, e
 }
 
 type processLabels struct {
-	labels      map[string]string
-	genera      map[string]string
-	invalid     map[string]struct{}
-	placeholder int
+	labels       map[string]string
+	speciesGenus map[string]string
+	invalid      map[string]struct{}
+	placeholder  int
+	nonUnique    int
 }
 
 func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholderPolicy string) (*processLabels, error) {
@@ -275,9 +256,10 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 	idxSpecies := -1
 	idxGenus := -1
 	labels := make(map[string]string, len(wantedIDs))
-	genera := make(map[string]string, len(wantedIDs))
+	genusCounts := make(map[string]map[string]int)
 	invalid := make(map[string]struct{})
 	placeholder := 0
+	nonUnique := 0
 	found := 0
 
 	err = boldio.ParseTSV(in, opts, func(row boldio.Row) error {
@@ -313,6 +295,11 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 		if idxGenus >= 0 && idxGenus < len(row.Fields) {
 			genus = strings.TrimSpace(string(row.Fields[idxGenus]))
 		}
+		if boldtaxonomy.IsNonUniquePlaceholder(species) {
+			invalid[pid] = struct{}{}
+			nonUnique++
+			return nil
+		}
 		if placeholderPolicy != boldtaxonomy.PlaceholderPolicyKeep && boldtaxonomy.IsPlaceholderSpecies(genus, species) {
 			invalid[pid] = struct{}{}
 			placeholder++
@@ -324,7 +311,12 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 		}
 		labels[pid] = label
 		if genus != "" && !util.IsNull([]byte(genus)) {
-			genera[pid] = genus
+			counts := genusCounts[label]
+			if counts == nil {
+				counts = make(map[string]int, 1)
+				genusCounts[label] = counts
+			}
+			counts[genus]++
 		}
 		found++
 		return nil
@@ -348,10 +340,17 @@ func loadProcessLabelMap(path string, wantedIDs map[string]struct{}, placeholder
 	if len(invalid) > 0 {
 		util.Logf("split: %d records missing species label (moved to %s)", len(invalid), bucketPretrain)
 	}
+	if nonUnique > 0 {
+		util.Logf("split: %d records with non-unique placeholder names such as \"Genus sp.\" (moved to %s)", nonUnique, bucketPretrain)
+	}
 	if placeholder > 0 {
 		util.Logf("split: %d placeholder-species records moved to %s (policy %s)", placeholder, bucketPretrain, placeholderPolicy)
 	}
-	return &processLabels{labels: labels, genera: genera, invalid: invalid, placeholder: placeholder}, nil
+	speciesGenus := make(map[string]string, len(genusCounts))
+	for species, counts := range genusCounts {
+		speciesGenus[species] = majorityGenus(counts)
+	}
+	return &processLabels{labels: labels, speciesGenus: speciesGenus, invalid: invalid, placeholder: placeholder, nonUnique: nonUnique}, nil
 }
 
 var partitionBuckets = []string{bucketSeenTrain, bucketSeenVal, bucketSeenTest, bucketUnseenTest, bucketUnseenVal, bucketUnseenKeys, bucketHeldout, bucketPretrain}

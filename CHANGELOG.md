@@ -4,7 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+Breaking: `split` uses a new partitioning method and its threshold flags are removed. Libraries split by earlier versions can only be reproduced with those versions.
+
 ### Changed
+- **`split` follows the BIOSCAN-5M partitioning** (Gharaee et al. 2024, arXiv:2406.12723, §4.1 and Appendix R), ported from the authors' `bioscan_split.py`; the previous method is removed. The old method made a species *seen* when it had at least 8 records and 2 barcodes and hashed every other species name into *unseen* or *held out*, so "unseen" meant rare species and test sets were sized `ceil(20%)` capped at 25, rules with no published basis. Now every species with a scientific name is seen at any size (single-record species go to training); test sets take whole barcode groups for species with at least 8 records and 2 barcodes (about `4 + (n−8)/4` records, at most 25), then a 5% validation set, as in the paper. Unseen species are placeholder species with at least 8 records whose genus holds a seen species, split into test, 20% validation and key sets; other placeholder species are held out. Records with a non-unique name (a bare `Genus sp.`/`spp.`, or a `cf.`/`aff.`/`nr.` name without an identifier) go to `pretrain`, like unlabelled records. Draws are seeded per species, so splits are deterministic and independent of input order. README "Split method" lists the rules and BoldKit's adaptations. On the published BIOSCAN-5M metadata the port places 5,150,846 of 5,150,850 records in the same set (pretrain, seen, unseen or held out) as the published split, with the published seen train:val:test ratio of 84.2:4.3:11.5. On the 27-Mar-2026 snapshot (COI-5P, default QC, 3,051,369 records):
+
+  | bucket | before | after | species before | species after |
+  |---|---:|---:|---:|---:|
+  | seen_train | 1,663,430 | 1,311,835 | 67,718 | 223,708 |
+  | seen_val | 123,157 | 60,777 | | 40,731 |
+  | seen_test | 367,657 | 307,620 | | 43,572 |
+  | test_unseen | 213,748 | 157,340 | 202,351 (unseen) | 20,554 (unseen) |
+  | val_unseen | 91,185 | 122,988 | | |
+  | keys_unseen | 111,652 | 509,346 | | |
+  | other_heldout | 416,266 | 482,439 | 202,164 | 219,511 |
+  | pretrain | 64,274 | 99,024 | | |
+
+  Unseen species now come from 4,709 genera that also hold seen species; seen train:val:test is 78.1:3.6:18.3. 108,043 input records carry non-unique names, and barcode conflicts fall from 73,765 to 68,503 groups because those names no longer take part.
+- **`split` flags `-seen-min-records`, `-seen-min-bins`, `-test-cap`, `-test-frac`, `-val-frac-seen`, `-val-frac-unseen` and `-heldout-frac` are removed**, as are the matching `SplitStrategy` fields; using one fails with a message pointing to the new rules. `-include-species` (which still takes precedence) and `-holdout-species` keep working. `split_report.json` replaces the `strategy` object with `split_method` (`bioscan-5m`) and adds `nonunique_placeholder_records`. Under `-placeholder-policy genus` or `exclude` the unseen buckets are empty, since unseen species are placeholder species; `split` logs this.
 - **Placeholder species are detected with the BIOSCAN-5M rules** (Gharaee et al. 2024) wherever `-placeholder-policy genus` or `exclude` applies (`extract`, `pipeline`, `format`, `classify`, `split`). A species label is a placeholder when it is a non-unique name (a bare `Genus sp.`/`spp.`, or a `cf.`/`aff.`/`nr.` name), or when it matches the paper's rule for undescribed species: it starts with a lowercase letter, contains a period, a digit, an underscore or question mark, or an uppercase letter after the first character, mentions Malaise, or uses the paper's `sp.`/`aff.`/`gen.`/`n. sp.` markers; a placeholder genus (lowercase or Malaise names) also counts. Previously only names with an `sp`, `cf` or `aff` word were detected. On the 27-Mar-2026 snapshot every name the old rule detected is still detected, and 63,611 more names (634,125 records) are, such as `Microplitis jft25` or `Cotesia Whitfield26`. The default policy `keep` does not use the detector, so default output is unchanged.
 
 ## [v0.10.0]
